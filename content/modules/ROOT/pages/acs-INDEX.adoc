@@ -18,8 +18,8 @@ These labs go deep on Red Hat Advanced Cluster Security (RHACS):
 * Installation
 * ACS 5 capabilities (VM scanning, file activity monitoring, MCP, and init containers)
 
-*Audience and prerequisites:
-*
+*Audience and prerequisites:*
+
 * OpenShift cluster with RHACS Central and secured clusters available (this environment is pre-configured)
 * Familiarity with OpenShift console navigation and basic CLI (`oc`, `roxctl`)
 * Credentials and console links are on the xref:index.adoc[home page]
@@ -74,7 +74,7 @@ These labs go deep on Red Hat Advanced Cluster Security (RHACS):
 |Installation and RHACS Cloud Service
 |Deployment options and RHACS Cloud Service
 
-|xref:acs.adoc[ACS 5]
+|xref:acs.adoc[acs-08-OCP5]
 |ACS 5 Capabilities
 |VM vulnerability scanning, file activity monitoring, ACS MCP, and init container coverage
 |===
