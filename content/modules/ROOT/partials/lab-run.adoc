@@ -1,4 +1,4 @@
-Run every solution step once, before cleanup. The terminal ends with your grade, such as `6/8`.
+If you want to check your progress against the default, run this script.
 
 [source,bash,subs="+macros,+attributes",role=execute]
 ----

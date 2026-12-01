@@ -42,10 +42,16 @@ def dry(module):
     return out, steps, bridge
 
 def scored_region(text):
-    if "Click each step for the full solution." in text:
-        start = text.index("Click each step for the full solution.")
+    for marker in (
+        "Click each step for the full solution.",
+        "*Click each step for the full solution:*",
+        "Each title has the values for that step.",
+    ):
+        if marker in text:
+            start = text.index(marker)
+            break
     else:
-        start = text.index("Each title has the values for that step.")
+        raise SystemExit("no solution cue")
     ends = []
     for marker in ("\n== Challenge", "\n== Debrief", "\n== Cleanup"):
         idx = text.find(marker, start)
@@ -87,7 +93,7 @@ if "team-payments-dev" in out:
 scoped = []
 for path in sorted(pages.glob("*.adoc")):
     text = path.read_text()
-    if "Click each step for the full solution." in text or path.name.startswith("101-02-"):
+    if "Click each step for the full solution" in text or path.name.startswith("101-02-"):
         module_id = "-".join(path.name.split("-")[:2])
         scoped.append((module_id, path, text))
 
@@ -104,19 +110,9 @@ for module_id, path, text in scoped:
         raise SystemExit(f"{module_id} steps {steps} != execute collapsibles {len(chunks)}")
     if steps < 1:
         raise SystemExit(f"{module_id} has no steps")
-    needle = f":lab-run-module: {module_id}\ninclude::partial$lab-run.adoc[]"
-    if needle not in text:
-        raise SystemExit(f"{path.name} is missing the run button")
-    if text.count("include::partial$lab-run.adoc[]") != 1:
-        raise SystemExit(f"{path.name} includes the run button more than once")
-
-challenge = text_101_02.split("== Challenge", 1)[1]
-if "include::partial$lab-run.adoc[]" in challenge:
-    raise SystemExit("101-02 challenge section includes the run button")
-
-untouched = pages / "201-11-threat-modeling-control-mapping.adoc"
-if "lab-run.adoc" in untouched.read_text():
-    raise SystemExit("201-11 should not have a run button")
+for path in sorted(pages.glob("*.adoc")):
+    if "partial$lab-run.adoc[]" in path.read_text():
+        raise SystemExit(f"{path.name} still includes the run button")
 
 print(f"dry-run ok for {len(scoped)} modules")
 PY

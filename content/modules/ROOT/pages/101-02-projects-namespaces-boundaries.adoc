@@ -13,7 +13,7 @@ Projects and namespaces draw hard lines between teams and apps. Use them to keep
 
 Create a project with security labels, bind RBAC, and apply a ResourceQuota so you can see how namespaces isolate ownership and capacity.
 
-TIP: An OpenShift *project* is a namespace plus metadata/access controls; create one boundary per team/environment/app; namespaces can talk by default—restrict with NetworkPolicy.
+TIP: An OpenShift *project* is a namespace plus metadata/access controls. Typically, you create one boundary per team/environment/app. Workloads in namespaces can talk by default and you should restrict this behaviour with NetworkPolicies.
 
 == Why it matters
 On a shared cluster, a single flat namespace becomes everyone’s problem
@@ -36,9 +36,6 @@ Clear project boundaries make ownership obvious and keep mistakes contained.
 Without project boundaries, one compromised identity or runaway workload can reach every tenant’s Secrets, CPU, and pods. Draw hard lines—labels, RBAC, and quotas—so a break-in stays trapped in one namespace instead of becoming a cluster-wide outage.
 
 Each title has the values for that step. Open it for the command.
-
-:lab-run-module: 101-02
-include::partial$lab-run.adoc[]
 
 .Create project 101-02-demo with display name "Security Demo" and description "101-02 Lab Project"
 [%collapsible]

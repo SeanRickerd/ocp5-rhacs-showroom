@@ -9,22 +9,6 @@ xref:index.adoc[← Back to HOME]
 
 These basic labs introduce OpenShift’s secure-by-default posture. Align workloads to built-in guardrails instead of bypassing them.
 
-Topics covered:
-
-* Container security fundamentals (projects and namespaces)
-* Default OpenShift platform security layers
-* Basic RBAC
-* Workload guardrails (SCC/PSA, quotas, limits)
-* Least privilege (non-root, minimal capabilities)
-* NetworkPolicies
-* Secrets basics
-* Trusted images and vulnerability awareness
-* Encryption in transit and at rest
-* Audit and cluster logs
-* Security extension operators (awareness)
-
-Work them in order, then continue with xref:intermediate-INDEX.adoc[201 Intermediate].
-
 == Basic Labs Index
 
 [cols="2,3",options="header"]

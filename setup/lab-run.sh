@@ -256,7 +256,7 @@ extract_page() {
       }
 
       if (!scoring) {
-        if (line == "Click each step for the full solution." || index(line, "Each title has the values for that step") > 0) {
+        if (index(line, "Click each step for the full solution") > 0 || index(line, "Each title has the values for that step") > 0) {
           scoring = 1
         }
         next
