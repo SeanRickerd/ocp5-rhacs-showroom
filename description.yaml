@@ -1,4 +1,4 @@
-Red Hat OpenShift Container Platform 5.0 Preview and Red Hat Advanced Cluster Security give field and technical teams a hands-on environment for Kubernetes-native security. AgnosticD V2 provisions the cluster with 3 control-plane nodes and 3 worker nodes, and certificates are enabled on the ingress controllers. Learners work foundations, hardening, and zero-trust modules, then product paths for Advanced Cluster Security, OpenShift Security Response, OpenShift Virtualization, and Lightwell Trusted Software Supply Chain. Each module ends with a practical task.
+Red Hat OpenShift Container Platform 5.0 Preview and Red Hat Advanced Cluster Security give field and technical teams a hands-on environment for Kubernetes-native security. AgnosticD V2 provisions the cluster with 3 control-plane nodes and 3 worker nodes, and certificates are enabled on the ingress controllers. Learners work foundations, hardening, and zero-trust modules, then product paths for Advanced Cluster Security, OpenShift Virtualization, and Lightwell Trusted Software Supply Chain. Each module ends with a practical task.
 
 == Lab Guide
 
@@ -51,11 +51,6 @@ The following components are pre-installed:
 ** HyperConverged feature gates and virtualization RBAC
 ** VM, storage, and network isolation
 ** Host firmware and kernel controls from the link:https://access.redhat.com/sites/default/files/attachments/rh-openshift-virtualization-hardening-guide-detail-202512-en.pdf[Red Hat OpenShift Virtualization hardening guide^]
-
-* *OpenShift Security Response*
-** Audit the payment-gateway exec, isolate egress, and take a CRIU checkpoint
-** Roll the hardened Socket.IO image for CVE-2025-61765
-** Lock RHACS process baselines in the console and through the API
 
 * *Lightwell and Trusted Software Supply Chain*
 ** Hummingbird verification and Lightwell remediated pins
