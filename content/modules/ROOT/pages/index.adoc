@@ -31,8 +31,7 @@ source ~/.bashrc
 [.console-output]
 [source,bash,subs="+macros,+attributes"]
 ----
-[#####################-------] 6/8  Configure RHACS CLI variables
-[############################] 8/8  Lab environment setup complete
+[############################] 11/11  Lab environment setup complete
 
 ================================================================
   SUCCESS: Lab environment setup completed successfully
@@ -41,8 +40,9 @@ source ~/.bashrc
   ✓ Quay credentials read from the cluster
   ✓ RHACS CLI ready (ROX_CENTRAL_ADDRESS / ROX_API_TOKEN saved)
   ✓ TSSC CLIs on PATH (cosign, oc-mirror, ec in ~/.local/bin; mvn from the Maven RPM)
+  ✓ Shell completion for oc, kubectl, and roxctl (source ~/.bashrc or open a new terminal)
   ✓ Env file: /home/lab-user/.acs-roadshow/env
-  ✓ Detailed log: /home/lab-user/.acs-roadshow/lab-environment-20261014-174611.log
+  ✓ Detailed log: /home/lab-user/.acs-roadshow/lab-environment-20261201-172720.log
 
 [lab-user@bastion ocp5-rhacs-showroom]$ 
 ----
@@ -51,9 +51,9 @@ TIP: Feel free to sign into the consoles while the lab environment script runs i
 
 == All lab components
 
-Before you start a path, confirm you can open each Showroom tab (right side of the lab UI) and sign in. Use these credentials anytime you return to this homepage.
+Before you start a path, confirm you can open each Showroom tab (right side of the lab UI) and sign in. You can use these credentials anytime you return to this homepage.
 
-TIP: Using the Showroom allows you to move through the console tabs while you work through the labs.
+TIP: You can sign into all consoles once with SSO. Certain consoles require a second login, such as the Red Hat Developer Hub and the Red Hat Trusted Profile Analyzer.
 
 === Red Hat^(R)^ OpenShift Container Platform (OCP)
 
@@ -156,6 +156,6 @@ Use the *Terminal* tab (or SSH) for CLI work (`oc`, `roxctl`, `podman`, `curl`, 
 * xref:intermediate-INDEX.adoc[201 Intermediate] — Hardening and shift-left.
 * xref:advanced-INDEX.adoc[301 Advanced] — Enterprise and zero trust.
 * xref:acs-INDEX.adoc[Advanced Cluster Security (RHACS)] — Setup, vulnerabilities, policy and risk, CI/CD gates, compliance, notifications and API, network and runtime, installation, and xref:acs.adoc[ACS 5.0 capabilities] (VM scanning, file activity monitoring, MCP, and init containers).
-* xref:lwjava-INDEX.adoc[Lightwell Java rebuild] — A vulnerable Java release is already built and deployed by Argo CD. Patch it onto Lightwell libraries, then sign and roll the new digest.
 * xref:tssc-INDEX.adoc[Secure Software Supply Chain with Red HatLightwell ] — Hummingbird, Lightwell remediations, hermetic build, keyless signing, GitOps admission, and TPA/ACS compliance.
 * xref:virt-INDEX.adoc[OpenShift Virtualization Hardening Modules] — HyperConverged feature gates, virt RBAC, VM and storage isolation, VM networking, and host firmware/kernel controls from the link:https://access.redhat.com/sites/default/files/attachments/rh-openshift-virtualization-hardening-guide-detail-202512-en.pdf[Red Hat OpenShift Virtualization hardening guide^].
+* xref:lwjava-INDEX.adoc[Lightwell Java rebuild] — A vulnerable Java release is already built and deployed by Argo CD. Patch it onto Lightwell libraries, then sign and roll the new digest.
