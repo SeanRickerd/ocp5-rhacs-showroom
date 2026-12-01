@@ -1,0 +1,42 @@
+name: Environment problem
+description: Consoles, credentials, or a cluster service the lab depends on are not usable.
+title: "[Environment] "
+labels:
+  - bug
+assignees:
+  - mfosterrox
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this when the lab cannot be started or continued because the environment itself is broken. Do not include passwords, tokens, or kubeconfig files.
+  - type: dropdown
+    id: surface
+    attributes:
+      label: What is unavailable
+      multiple: true
+      options:
+        - OpenShift console
+        - Argo CD
+        - Quay
+        - Advanced Cluster Security
+        - Keycloak or SSO
+        - Bastion or SSH
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: symptoms
+    attributes:
+      label: What you see
+      description: Error text, missing route, or which login fails. Do not paste secrets.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Cluster host or guid.
+      placeholder: cluster-example
+    validations:
+      required: false
