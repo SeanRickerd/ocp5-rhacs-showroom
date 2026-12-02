@@ -256,6 +256,7 @@ case "${MODULE}" in
     rm -f /tmp/lab-201-03.txt /tmp/lab-scratch-* 2>/dev/null || true
     ;;
   201-04)
+    oc delete scc pipeline-buildah --ignore-not-found >/dev/null 2>&1 || true
     delete_projects 201-04-s-pipeline
     ;;
   201-05)

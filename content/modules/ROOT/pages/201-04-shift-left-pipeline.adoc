@@ -65,12 +65,17 @@ podman pull --tls-verify=false "$QUAY_URL/$QUAY_USER/python-alpine-golden:0.1"
 ----
 ====
 
-.Source $HOME/.acs-roadshow/env, then import image python-alpine-golden:0.1 into 201-04-s-pipeline from $QUAY_URL/$QUAY_USER/python-alpine-golden:0.1 with confirm and insecure
+.Source $HOME/.acs-roadshow/env, create pull secret quay-pull in 201-04-s-pipeline for $QUAY_URL, then import image python-alpine-golden:0.1 from $QUAY_URL/$QUAY_USER/python-alpine-golden:0.1 with confirm and insecure
 [%collapsible]
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
 source "${HOME}/.acs-roadshow/env"
+oc create secret docker-registry quay-pull \
+  --docker-server="${QUAY_URL}" \
+  --docker-username="${QUAY_USER}" \
+  --docker-password="${QUAY_PASSWORD}" \
+  -n 201-04-s-pipeline --dry-run=client -o yaml | oc apply -f -
 oc import-image python-alpine-golden:0.1 \
   --from="${QUAY_URL}/${QUAY_USER}/python-alpine-golden:0.1" \
   --confirm --insecure -n 201-04-s-pipeline
@@ -86,12 +91,43 @@ oc create sa pipeline -n 201-04-s-pipeline
 ----
 ====
 
-.Grant SCC anyuid to service account pipeline in 201-04-s-pipeline, then grant role system:image-builder to that service account
+.Grant SCC anyuid and a buildah SCC to service account pipeline in 201-04-s-pipeline, then grant role system:image-builder to that service account. Buildah needs a privileged container, and the cluster linux-bridge SCC would otherwise win that request and leave the root filesystem read-only
 [%collapsible]
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
+oc apply -f - <<'EOF'
+apiVersion: security.openshift.io/v1
+kind: SecurityContextConstraints
+metadata:
+  name: pipeline-buildah
+allowPrivilegedContainer: true
+allowPrivilegeEscalation: true
+allowHostDirVolumePlugin: false
+allowHostIPC: false
+allowHostNetwork: false
+allowHostPID: false
+allowHostPorts: false
+readOnlyRootFilesystem: false
+runAsUser:
+  type: RunAsAny
+seLinuxContext:
+  type: MustRunAs
+fsGroup:
+  type: RunAsAny
+supplementalGroups:
+  type: RunAsAny
+volumes:
+- configMap
+- downwardAPI
+- emptyDir
+- persistentVolumeClaim
+- projected
+- secret
+priority: 20
+EOF
 oc adm policy add-scc-to-user anyuid -z pipeline -n 201-04-s-pipeline
+oc adm policy add-scc-to-user pipeline-buildah -z pipeline -n 201-04-s-pipeline
 oc policy add-role-to-user system:image-builder -z pipeline -n 201-04-s-pipeline
 ----
 ====
@@ -116,9 +152,18 @@ spec:
   steps:
   - name: build
     image: registry.access.redhat.com/ubi9/buildah
+    securityContext:
+      privileged: true
     script: |
       #!/usr/bin/env bash
       set -euo pipefail
+      export HOME=/tmp
+      cd /tmp
+      export BUILDAH_ISOLATION=chroot
+      export STORAGE_DRIVER=vfs
+      REGISTRY=image-registry.openshift-image-registry.svc:5000
+      TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
+      buildah login --tls-verify=false --username pipeline --password "$TOKEN" "$REGISTRY"
       cat > Dockerfile <<DOCKER
       FROM $(params.BASE_IMAGE)
       WORKDIR /opt/app
@@ -128,9 +173,8 @@ spec:
       CMD ["python", "-m", "http.server", "8080"]
       DOCKER
       buildah bud --tls-verify=false -f Dockerfile -t $(params.IMAGE) .
-      buildah push --tls-verify=false $(params.IMAGE)
-      DIGEST=$(skopeo inspect --tls-verify=false docker://$(params.IMAGE) | jq -r .Digest)
-      echo -n "$DIGEST" > $(results.image-digest.path)
+      buildah push --tls-verify=false --digestfile /tmp/image-digest $(params.IMAGE)
+      tr -d '\n' < /tmp/image-digest > $(results.image-digest.path)
 EOF
 ----
 ====
@@ -222,7 +266,7 @@ spec:
     runAfter: [scan]
     when:
     - input: "$(tasks.scan.results.scan-status)"
-      operator: In
+      operator: in
       values: ["PASS"]
     taskRef:
       name: sign-image
@@ -272,7 +316,15 @@ oc get pipelineruns -n 201-04-s-pipeline
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc describe pipelinerun secure-build-run -n 201-04-s-pipeline | grep -i status
+found=0
+for attempt in $(seq 1 30); do
+  if oc describe pipelinerun secure-build-run -n 201-04-s-pipeline | grep -i status; then
+    found=1
+    break
+  fi
+  sleep 2
+done
+test "$found" -eq 1
 ----
 ====
 
@@ -290,7 +342,12 @@ oc get pipelinerun secure-build-run -n 201-04-s-pipeline -o jsonpath='{.status.p
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc apply -n 201-04-s-pipeline -f - <<'EOF'
+oc wait --for=condition=Succeeded pipelinerun/secure-build-run -n 201-04-s-pipeline --timeout=600s
+DIGEST=$(oc get taskrun -n 201-04-s-pipeline -l tekton.dev/pipelineTask=build -o jsonpath='{.items[0].status.results[?(@.name=="image-digest")].value}')
+echo "image-digest ${DIGEST}"
+test -n "$DIGEST"
+oc delete deployment app -n 201-04-s-pipeline --ignore-not-found
+if ! oc apply -n 201-04-s-pipeline -f - <<EOF
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -305,8 +362,11 @@ spec:
     spec:
       containers:
       - name: web
-        image: image-registry.openshift-image-registry.svc:5000/201-04-s-pipeline/demo@sha256:<DIGEST>
+        image: image-registry.openshift-image-registry.svc:5000/201-04-s-pipeline/demo@${DIGEST}
 EOF
+then
+  oc get deployment app -n 201-04-s-pipeline
+fi
 ----
 ====
 

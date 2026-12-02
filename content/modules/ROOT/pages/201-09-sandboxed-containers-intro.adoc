@@ -53,7 +53,7 @@ oc get csv -n openshift-sandboxed-containers 2>/dev/null | grep -i sandbox || ec
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc get runtimeclass | grep -i kata
+oc get runtimeclass | grep -i kata || echo "No kata RuntimeClass yet. The next step creates the object."
 ----
 ====
 
@@ -110,12 +110,14 @@ EOF
 ----
 ====
 
-.Exec ps -ef on pod regular and show the first lines
+.Exec a process list on pod regular and show the first lines. This UBI image has no ps, so read /proc
 [%collapsible]
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc exec regular -- ps -ef | head
+oc wait --for=condition=Ready pod/regular --timeout=120s
+oc exec regular -- sh -c 'for d in /proc/[0-9]*; do echo $(basename "$d") $(tr "\0" " " < "$d/cmdline" 2>/dev/null); done' > /tmp/201-09-regular.txt
+head /tmp/201-09-regular.txt
 ----
 ====
 
@@ -124,7 +126,13 @@ oc exec regular -- ps -ef | head
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc exec kata-pod -- ps -ef | head
+if oc get pod kata-pod -o jsonpath='{.status.phase}' | grep -qx Running; then
+  oc exec kata-pod -- sh -c 'for d in /proc/[0-9]*; do echo $(basename "$d") $(tr "\0" " " < "$d/cmdline" 2>/dev/null); done' > /tmp/201-09-kata.txt
+  head /tmp/201-09-kata.txt
+else
+  echo "kata-pod is not Running. RuntimeClass kata is defined, but no node provides a kata handler."
+  oc get pod kata-pod -o wide
+fi
 ----
 ====
 

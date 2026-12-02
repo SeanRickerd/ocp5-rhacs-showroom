@@ -1313,7 +1313,9 @@ main() {
 
     local skip_base_deploy="false"
     if [ "${skip_if_ready}" = "true" ] && is_splunk_deployment_ready "${namespace}" "${name}"; then
-        if splunk_deployment_mounts_persisted_etc "${namespace}" "${name}"; then
+        if ! oc -n "${namespace}" get route "${name}-web" >/dev/null 2>&1; then
+            print_warn "Splunk deployment is ready but Route ${name}-web is missing. Re-applying the manifest."
+        elif splunk_deployment_mounts_persisted_etc "${namespace}" "${name}"; then
             skip_base_deploy="true"
             print_info "Splunk deployment is already ready; skipping base deploy/apply steps."
         else

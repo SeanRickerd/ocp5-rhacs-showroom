@@ -261,21 +261,28 @@ oc get fileintegrity -n openshift-file-integrity
 ----
 ====
 
-.Get FileIntegrityReports in openshift-file-integrity. Expect one report per scanned node
+.Get FileIntegrityNodeStatuses in openshift-file-integrity. Expect one status per scanned node once AIDE finishes
 [%collapsible]
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc get fileintegrityreports -n openshift-file-integrity
+for attempt in $(seq 1 60); do
+  if oc get fileintegritynodestatus -n openshift-file-integrity --no-headers 2>/dev/null | grep -q .; then
+    break
+  fi
+  echo "waiting for FileIntegrityNodeStatus ($attempt)"
+  sleep 10
+done
+oc get fileintegritynodestatus -n openshift-file-integrity
 ----
 ====
 
-.Show FileIntegrityReport results in openshift-file-integrity. Expect an empty change list on a clean baseline
+.Show FileIntegrityNodeStatus results in openshift-file-integrity. Expect an empty change list on a clean baseline
 [%collapsible]
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc get fileintegrityreports -n openshift-file-integrity -o yaml | grep -A 10 "results"
+oc get fileintegritynodestatus -n openshift-file-integrity -o yaml | grep -A 10 "results"
 ----
 ====
 

@@ -124,6 +124,14 @@ EOF
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
+for attempt in $(seq 1 36); do
+  ready=$(oc get certificate example-cert -n 201-08-demo -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)
+  if [ "$ready" = "True" ]; then
+    break
+  fi
+  echo "waiting for example-cert ($attempt)"
+  sleep 5
+done
 oc get certificate -n 201-08-demo
 oc get secret example-cert-tls -n 201-08-demo
 ----
@@ -134,8 +142,8 @@ oc get secret example-cert-tls -n 201-08-demo
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc get secret example-cert-tls -n 201-08-demo -o jsonpath='{.data.tls\.crt}' \
-  | base64 -d | openssl x509 -noout -issuer -subject -dates
+oc get secret example-cert-tls -n 201-08-demo -o jsonpath='{.data.tls\.crt}' | base64 -d > /tmp/201-08-example.crt
+openssl x509 -in /tmp/201-08-example.crt -noout -issuer -subject -dates
 ----
 ====
 
@@ -182,8 +190,8 @@ oc get certificate -n openshift-ingress cert-manager-ingress-cert 2>/dev/null ||
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc get secret cert-manager-ingress-cert -n openshift-ingress -o jsonpath='{.data.tls\.crt}' \
-  | base64 -d | openssl x509 -noout -issuer -subject -dates
+oc get secret cert-manager-ingress-cert -n openshift-ingress -o jsonpath='{.data.tls\.crt}' | base64 -d > /tmp/201-08-ingress.crt
+openssl x509 -in /tmp/201-08-ingress.crt -noout -issuer -subject -dates
 ----
 ====
 
@@ -263,10 +271,20 @@ if oc get secret public-route-tls -n 201-08-demo >/dev/null 2>&1; then
   echo "=== issuer on the app cert ==="
   openssl x509 -in /tmp/201-08/tls.crt -noout -issuer -subject -dates
   echo "=== curl (no -k) ==="
-  curl -sI "https://${HOST}" | head -15
+  ok=0
+  for attempt in $(seq 1 12); do
+    if curl -sI "https://${HOST}" > /tmp/201-08-curl.txt; then
+      ok=1
+      break
+    fi
+    sleep 5
+  done
+  head -15 /tmp/201-08-curl.txt
+  test "$ok" -eq 1
 else
   echo "No public-route-tls yet. Wildcard ingress may still be public ACME:"
-  curl -sI "https://${HOST}" | head -15
+  curl -sI "https://${HOST}" > /tmp/201-08-curl.txt || true
+  head -15 /tmp/201-08-curl.txt
 fi
 ----
 ====
@@ -279,17 +297,17 @@ fi
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
 echo "=== Part A self-signed (east-west) ==="
-oc get secret example-cert-tls -n 201-08-demo -o jsonpath='{.data.tls\.crt}' \
-  | base64 -d | openssl x509 -noout -issuer -subject 2>/dev/null || echo "missing"
+oc get secret example-cert-tls -n 201-08-demo -o jsonpath='{.data.tls\.crt}' | base64 -d > /tmp/201-08-example.crt
+openssl x509 -in /tmp/201-08-example.crt -noout -issuer -subject
 
 echo "=== Part B ACME (north-south) ==="
 if oc get secret public-route-tls -n 201-08-demo >/dev/null 2>&1; then
-  oc get secret public-route-tls -n 201-08-demo -o jsonpath='{.data.tls\.crt}' \
-    | base64 -d | openssl x509 -noout -issuer -subject
+  oc get secret public-route-tls -n 201-08-demo -o jsonpath='{.data.tls\.crt}' | base64 -d > /tmp/201-08-public.crt
+  openssl x509 -in /tmp/201-08-public.crt -noout -issuer -subject
 else
   echo "(dedicated ACME Secret not Ready — ingress wildcard is still the public example)"
-  oc get secret cert-manager-ingress-cert -n openshift-ingress -o jsonpath='{.data.tls\.crt}' \
-    | base64 -d | openssl x509 -noout -issuer -subject
+  oc get secret cert-manager-ingress-cert -n openshift-ingress -o jsonpath='{.data.tls\.crt}' | base64 -d > /tmp/201-08-ingress.crt
+  openssl x509 -in /tmp/201-08-ingress.crt -noout -issuer -subject
 fi
 ----
 ====

@@ -119,6 +119,15 @@ oc patch policy policy-dod-ocp-baseline -n policies --type merge \
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
+for attempt in $(seq 1 36); do
+  if oc get ns dod-workloads >/dev/null 2>&1 \
+    && oc get networkpolicy default-deny-ingress -n dod-workloads >/dev/null 2>&1 \
+    && oc get limitrange bounded-defaults -n dod-workloads >/dev/null 2>&1; then
+    break
+  fi
+  echo "waiting for enforce ($attempt)"
+  sleep 5
+done
 oc get policy policy-dod-ocp-baseline -n policies
 oc get ns dod-workloads --show-labels
 oc get networkpolicy,limitrange -n dod-workloads
@@ -134,7 +143,7 @@ RHACM configured the namespace. OpenShift admission (PSA + SCC) is what denies t
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc apply -n dod-workloads -f - <<'EOF'
+oc apply -n dod-workloads -f - <<'EOF' || echo DENIED
 apiVersion: v1
 kind: Pod
 metadata:
@@ -155,7 +164,7 @@ EOF
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc apply -n dod-workloads -f - <<'EOF'
+oc apply -n dod-workloads -f - <<'EOF' || echo DENIED
 apiVersion: v1
 kind: Pod
 metadata:
@@ -165,6 +174,8 @@ spec:
   - name: app
     image: registry.access.redhat.com/ubi9/ubi
     command: ["sleep","5"]
+    securityContext:
+      runAsUser: 0
 EOF
 ----
 ====
