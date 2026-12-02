@@ -35,14 +35,14 @@ Click each step for the full solution.
 
 === Part A: Workload
 
-.Apply ~/ocp5-rhacs-showroom/setup/acs-runtime-lab/pkgmgr-probe.yaml, wait for deploy/pkgmgr-probe in namespace 301-04-runtime with timeout 120s, then print route central in namespace stackrox. Expect Running
+.Apply ~/ocp5-rhacs-showroom/setup/acs-runtime-lab/pkgmgr-probe.yaml, wait for deploy/pkgmgr-probe in namespace 301-04-runtime with timeout 120s, then print route central in namespace rhacs-operator. Expect Running
 [%collapsible]
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
 oc apply -f ~/ocp5-rhacs-showroom/setup/acs-runtime-lab/pkgmgr-probe.yaml
 oc rollout status deploy/pkgmgr-probe -n 301-04-runtime --timeout=120s
-oc get route central -n stackrox -o jsonpath='https://{.spec.host}{"\n"}'
+oc get route central -n rhacs-operator -o jsonpath='https://{.spec.host}{"\n"}'
 ----
 ====
 

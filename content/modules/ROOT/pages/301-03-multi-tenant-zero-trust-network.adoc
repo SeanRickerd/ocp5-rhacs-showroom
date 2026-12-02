@@ -99,7 +99,7 @@ oc get adminnetworkpolicy -l app.kubernetes.io/component=301-03-anp
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc exec -n 301-03-tenant-a deploy/app -- python3 -c "import urllib.request; urllib.request.urlopen('http://app.301-03-tenant-b.svc:8080/', timeout=8)"
+oc exec -n 301-03-tenant-a deploy/app -- python3 -c "import urllib.request; urllib.request.urlopen('http://app.301-03-tenant-b.svc:8080/', timeout=8)" || echo BLOCKED
 ----
 ====
 
@@ -110,7 +110,7 @@ oc exec -n 301-03-tenant-a deploy/app -- python3 -c "import urllib.request; urll
 ----
 oc create sa tenant-admin -n 301-03-tenant-a
 oc adm policy add-role-to-user admin -z tenant-admin -n 301-03-tenant-a
-oc delete adminnetworkpolicy stride-deny-cross-tenant --as=system:serviceaccount:301-03-tenant-a:tenant-admin
+oc delete adminnetworkpolicy stride-deny-cross-tenant --as=system:serviceaccount:301-03-tenant-a:tenant-admin || echo DENIED
 ----
 ====
 
@@ -135,7 +135,7 @@ spec:
     - podSelector: {}
 EOF
 oc exec -n 301-03-tenant-a deploy/app -- python3 -c "import urllib.request; print(urllib.request.urlopen('http://app.301-03-tenant-a.svc:8080/', timeout=8).status)"
-oc exec -n 301-03-tenant-a deploy/app -- python3 -c "import urllib.request; urllib.request.urlopen('http://app.301-03-tenant-b.svc:8080/', timeout=8)"
+oc exec -n 301-03-tenant-a deploy/app -- python3 -c "import urllib.request; urllib.request.urlopen('http://app.301-03-tenant-b.svc:8080/', timeout=8)" || echo BLOCKED
 ----
 ====
 

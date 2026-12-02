@@ -139,7 +139,7 @@ oc get pods -l app=web
 
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc logs -l app=web --tail=15
+oc logs deployment/web --tail=15
 ----
 ====
 

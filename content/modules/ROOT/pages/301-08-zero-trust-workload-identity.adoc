@@ -142,7 +142,9 @@ SQL
 ----
 oc rsh -n postgresql-spiffe-client -c postgresql-spiffe-client deployment/postgresql-spiffe-client \
   psql "host=postgresql-spiffe.postgresql-spiffe.svc port=5432 user=postgresql_spiffe dbname=testdb sslmode=require" \
-  2>&1 | head -5
+  > /tmp/301-08-require.txt 2>&1 || true
+head -5 /tmp/301-08-require.txt
+grep -q "valid client certificate" /tmp/301-08-require.txt
 ----
 
 [source,text]
@@ -158,7 +160,8 @@ oc run unauthorized-client --image=registry.redhat.io/rhel9/postgresql-16:latest
 oc wait --for=condition=Ready pod/unauthorized-client -n postgresql-spiffe-client --timeout=60s
 oc exec -n postgresql-spiffe-client unauthorized-client -- \
   psql "host=postgresql-spiffe.postgresql-spiffe.svc port=5432 user=postgresql_spiffe dbname=testdb" \
-  2>&1 | head -3
+  > /tmp/301-08-unauth.txt 2>&1 || true
+head -3 /tmp/301-08-unauth.txt
 ----
 
 [source,bash,subs="+macros,+attributes",role=execute]

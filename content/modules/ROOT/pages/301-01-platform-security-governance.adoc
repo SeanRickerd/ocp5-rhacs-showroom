@@ -116,6 +116,17 @@ done
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
+for attempt in $(seq 1 36); do
+  if oc get ns stride-workloads >/dev/null 2>&1 \
+    && oc get networkpolicy default-deny-ingress -n stride-workloads >/dev/null 2>&1 \
+    && oc get limitrange bounded-defaults -n stride-workloads >/dev/null 2>&1 \
+    && oc get resourcequota bounded-quota -n stride-workloads >/dev/null 2>&1 \
+    && oc get sa app -n stride-workloads >/dev/null 2>&1; then
+    break
+  fi
+  echo "waiting for enforce ($attempt)"
+  sleep 5
+done
 oc get policy -n policies -l app.kubernetes.io/component=301-01-acm
 oc get ns stride-workloads --show-labels
 oc get networkpolicy,limitrange,resourcequota,sa -n stride-workloads
@@ -130,7 +141,7 @@ oc get sa app -n stride-workloads -o jsonpath='{.automountServiceAccountToken}{"
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc apply -n stride-workloads -f - <<'EOF'
+oc apply -n stride-workloads -f - <<'EOF' || echo DENIED
 apiVersion: v1
 kind: Pod
 metadata:

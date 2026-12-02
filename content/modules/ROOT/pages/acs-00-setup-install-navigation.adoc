@@ -154,7 +154,8 @@ echo
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
 roxctl --insecure-skip-tls-verify -e "$ROX_CENTRAL_ADDRESS:443" \
-  image scan --image="{quay_url}/{quay_user}/frontend:0.1" --force -o table | head -25
+  image scan --image="{quay_url}/{quay_user}/frontend:0.1" --force -o table > /tmp/acs-00-scan.txt
+head -25 /tmp/acs-00-scan.txt
 ----
 
 [.console-output]

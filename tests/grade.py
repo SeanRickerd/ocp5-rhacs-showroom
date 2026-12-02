@@ -570,7 +570,7 @@ grade_retry_not_ready() {
       set -x
       return 0
     fi
-    if ! printf '%s\n' "$output" | grep -Eq 'waiting to start|ContainerCreating|container not found|unable to upgrade connection'; then
+    if ! printf '%s\n' "$output" | grep -Eq 'waiting to start|ContainerCreating|container not found|unable to upgrade connection|not found'; then
       set -x
       return "$status"
     fi

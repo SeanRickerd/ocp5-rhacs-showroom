@@ -108,12 +108,12 @@ index=* sourcetype="stackrox-*" (pkgmgr-probe OR 301-04-runtime OR "Package Mana
 ----
 ====
 
-.Print route central in namespace stackrox, then show the last 20 events in namespaces 301-04-runtime and 301-05-ir. Expect Killing or Started
+.Print route central in namespace rhacs-operator, then show the last 20 events in namespaces 301-04-runtime and 301-05-ir. Expect Killing or Started
 [%collapsible]
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc get route central -n stackrox -o jsonpath='https://{.spec.host}{"\n"}'
+oc get route central -n rhacs-operator -o jsonpath='https://{.spec.host}{"\n"}'
 oc get events -n 301-04-runtime --sort-by='.lastTimestamp' 2>/dev/null | tail -20
 oc get events -n 301-05-ir --sort-by='.lastTimestamp' 2>/dev/null | tail -20
 ----
