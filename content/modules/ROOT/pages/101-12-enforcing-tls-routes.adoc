@@ -114,8 +114,8 @@ oc get certificate -n openshift-ingress cert-manager-ingress-cert
 
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc get secret cert-manager-ingress-cert -n openshift-ingress -o jsonpath='{.data.tls\.crt}' \
-  | base64 -d | openssl x509 -noout -issuer -subject -dates
+oc get secret cert-manager-ingress-cert -n openshift-ingress -o jsonpath='{.data.tls\.crt}' | base64 -d > /tmp/101-12-ingress.crt
+openssl x509 -in /tmp/101-12-ingress.crt -noout -issuer -subject -dates
 ----
 ====
 
@@ -275,7 +275,16 @@ curl -sS "https://${ROUTE}" | head -3 || true
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
 ROUTE=$(oc get route webapp -n 101-12-tls -o jsonpath='{.spec.host}')
-curl -sS --cacert /tmp/101-12-certs/ca.crt "https://${ROUTE}" | head -5
+ok=0
+for attempt in $(seq 1 12); do
+  if curl -sS --cacert /tmp/101-12-certs/ca.crt "https://${ROUTE}" -o /tmp/101-12-https.html; then
+    ok=1
+    break
+  fi
+  sleep 5
+done
+head -5 /tmp/101-12-https.html
+test "$ok" -eq 1
 ----
 ====
 
@@ -295,8 +304,9 @@ curl -sI "http://${ROUTE}" | grep -iE 'HTTP/|location'
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
 ROUTE=$(oc get route webapp -n 101-12-tls -o jsonpath='{.spec.host}')
-echo | openssl s_client -connect "${ROUTE}:443" -servername "${ROUTE}" 2>/dev/null \
-  | openssl x509 -noout -subject -issuer -ext subjectAltName
+echo | openssl s_client -connect "${ROUTE}:443" -servername "${ROUTE}" 2>/dev/null > /tmp/101-12-sclient.txt || true
+awk '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/' /tmp/101-12-sclient.txt > /tmp/101-12-server.crt
+openssl x509 -in /tmp/101-12-server.crt -noout -subject -issuer -ext subjectAltName
 ----
 ====
 

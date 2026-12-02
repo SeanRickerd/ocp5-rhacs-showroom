@@ -467,11 +467,13 @@ def rewrite_block(block):
             group[0] = re.sub(r"^(\s*)oc\b", r"\1grade_oc_wait", group[0], count=1)
         elif plain and verb == "new-project" and re.match(r"oc new-project\b", code):
             group[0] = re.sub(r"^(\s*)oc new-project\b", r"\1grade_new_project", group[0], count=1)
+        elif plain and verb == "rollout" and re.search(r"(?:^|\s)restart(?:\s|$)", code):
+            group[0] = re.sub(r"^(\s*)oc\b", r"\1grade_rollout_restart oc", group[0], count=1)
         elif plain and (
-            verb in {"create", "expose"}
+            verb in {"create", "expose", "run"}
             or (verb == "set" and re.search(r"(?:^|\s)volume(?:\s|$)", code))
         ):
-            # Re-runs hit AlreadyExists for create/expose, and "volume already exists" for --add.
+            # Re-runs hit AlreadyExists for create/expose/run, and "volume already exists" for --add.
             group[0] = re.sub(r"^(\s*)oc\b", r"\1grade_allow_exists oc", group[0], count=1)
         elif plain and verb == "auth" and re.search(r"(?:^|\s)can-i(?:\s|$)", code):
             group[0] = "grade_allow_denial " + group[0].lstrip()
@@ -501,6 +503,28 @@ grade_new_project() {
   fi
   set -x
   return "$status"
+}
+grade_rollout_restart() {
+  set +x
+  local attempt output status
+  for attempt in 1 2 3 4 5; do
+    set +e
+    output=$("$@" 2>&1)
+    status=$?
+    set -e
+    printf '%s\n' "$output"
+    if [[ "$status" -eq 0 ]]; then
+      set -x
+      return 0
+    fi
+    if ! printf '%s\n' "$output" | grep -q 'within the past second'; then
+      set -x
+      return "$status"
+    fi
+    sleep 2
+  done
+  set -x
+  return 1
 }
 grade_allow_exists() {
   set +x
@@ -747,6 +771,37 @@ DISPLAY = {
     "error": "error",
 }
 
+# Keep in step with the module check in setup/lab-cleanup.sh.
+CLEANUP_ID = re.compile(
+    r"^(?:0[0-7]|acs-0[0-7]|101-[0-9]{2}|201-[0-9]{2}|301-[0-9]{2}"
+    r"|tssc-0[0-9]|tssc-1[0-8]|module-0[1-9]|module-1[0-8]|virt-0[0-7])$"
+)
+
+
+def reset_module(label, log):
+    """Run that module's cleanup before its steps, without marking it complete."""
+    script = ROOT / "setup" / "lab-cleanup.sh"
+    if not script.is_file() or not CLEANUP_ID.fullmatch(label):
+        return True, ""
+    log.write(f"\n== reset {label}\n")
+    log.flush()
+    completed = subprocess.run(
+        ["bash", str(script), "--module", label, "--reset"],
+        cwd=ROOT,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    output = completed.stdout or ""
+    log.write(output)
+    if output and not output.endswith("\n"):
+        log.write("\n")
+    log.flush()
+    if completed.returncode != 0:
+        tail = "\n".join(output.splitlines()[-12:])
+        return False, tail or f"cleanup exit {completed.returncode}"
+    return True, ""
+
 
 def grade_page(name, attrs, dry_run, log):
     label = module_id(name)
@@ -771,6 +826,9 @@ def grade_page(name, attrs, dry_run, log):
         return label, "passed", f"dry-run, {len(rendered)} commands", ""
     log.write(f"\n== {label}\n")
     log.flush()
+    reset_ok, reset_detail = reset_module(label, log)
+    if not reset_ok:
+        return label, "error", reset_detail, ""
     if runnable:
         finished, code, command, notes, _trace = run_blocks(runnable, log)
         if not finished:
@@ -793,6 +851,13 @@ def main():
     parser.add_argument(
         "--log",
         help="Directory for one log per track. The terminal prints one grade per module.",
+    )
+    parser.add_argument(
+        "--only",
+        action="append",
+        default=[],
+        metavar="MODULE",
+        help="Grade only these module ids (repeatable), for example --only 101-04",
     )
     args = parser.parse_args()
     if not NAV.is_file():
@@ -820,8 +885,11 @@ def main():
         log.close()
 
     try:
+        selected = set(args.only)
         for name in nav_pages():
             label = module_id(name)
+            if selected and label not in selected:
+                continue
             track = track_of(label)
             if track != current_track:
                 close_log()

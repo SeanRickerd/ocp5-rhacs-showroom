@@ -229,6 +229,7 @@ oc describe quota compute-quota -n 101-04-s-resources-demo | sed -n '1,25p'
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
 oc project 101-04-s-resources-demo
+oc delete deployment stress -n 101-04-s-resources-demo --ignore-not-found
 oc create deployment stress --image=registry.access.redhat.com/ubi9/ubi -- /bin/sh -c "sleep infinity"
 ----
 
