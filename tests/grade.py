@@ -24,12 +24,22 @@ SHELL_LANGS = {"bash", "sh", "shell"}
 SECRET_KEY = re.compile(r"password|token|secret|passwd", re.I)
 
 
+TRACKS = ("101", "201", "301", "acs", "tssc", "virt", "lwjava")
+
+
 def module_id(filename):
     stem = filename[:-5] if filename.endswith(".adoc") else filename
     match = re.match(r"^(?:101|201|301|acs|tssc|virt|lwjava)-\d+", stem)
     if match:
         return match.group(0)
     return stem
+
+
+def track_of(label):
+    for track in TRACKS:
+        if label == track or label.startswith(track + "-"):
+            return track
+    return "other"
 
 
 def nav_pages():
@@ -570,37 +580,60 @@ def main():
     )
     parser.add_argument(
         "--log",
-        help="Write command output here. The terminal prints one grade per module.",
+        help="Directory for one log per track. The terminal prints one grade per module.",
     )
     args = parser.parse_args()
     if not NAV.is_file():
         print(f"nav not found: {NAV}", file=sys.stderr)
         return 2
     stamp = datetime.datetime.now().strftime("%Y%m%dT%H%M%S")
-    log_path = Path(args.log) if args.log else ROOT / "tests" / f"grade-{stamp}.log"
+    log_dir = Path(args.log) if args.log else ROOT / "tests"
+    log_dir.mkdir(parents=True, exist_ok=True)
     attrs = load_attrs()
     counts = {"passed": 0, "Needs review": 0, "error": 0}
-    print(f"Log: {log_path}", flush=True)
+    track_counts = {}
+    current_track = None
+    log = None
+
+    def summary_line(bucket):
+        return (
+            f"Summary: {bucket['passed']} passed, "
+            f"{bucket['Needs review']} needs attention, {bucket['error']} error"
+        )
+
+    def close_log():
+        if log is None or current_track is None:
+            return
+        log.write("\n" + summary_line(track_counts[current_track]) + "\n")
+        log.close()
+
     try:
-        with log_path.open("w") as log:
-            for name in nav_pages():
-                label, grade, detail, _trace = grade_page(name, attrs, args.dry_run, log)
-                counts[grade] += 1
-                shown = DISPLAY[grade]
-                print(f"{label}  {shown}", flush=True)
-                log.write(f"GRADE {label} {shown}\n")
-                if detail and grade != "passed":
-                    log.write(detail + "\n")
-                log.flush()
-            summary = (
-                f"Summary: {counts['passed']} passed, "
-                f"{counts['Needs review']} needs attention, {counts['error']} error"
-            )
-            log.write("\n" + summary + "\n")
+        for name in nav_pages():
+            label = module_id(name)
+            track = track_of(label)
+            if track != current_track:
+                close_log()
+                current_track = track
+                track_counts[track] = {"passed": 0, "Needs review": 0, "error": 0}
+                log_path = log_dir / f"grade-{track}-{stamp}.log"
+                log = log_path.open("w")
+                print(f"Log {track}: {log_path}", flush=True)
+            label, grade, detail, _trace = grade_page(name, attrs, args.dry_run, log)
+            counts[grade] += 1
+            track_counts[track][grade] += 1
+            shown = DISPLAY[grade]
+            print(f"{label}  {shown}", flush=True)
+            log.write(f"GRADE {label} {shown}\n")
+            if detail and grade != "passed":
+                log.write(detail + "\n")
+            log.flush()
+        close_log()
+        log = None
     except KeyboardInterrupt:
+        close_log()
         print("\nStopped.", flush=True)
         return 130
-    print(summary, flush=True)
+    print(summary_line(counts), flush=True)
     return 1 if counts["error"] else 0
 
 
