@@ -382,6 +382,63 @@ def failed_command(trace):
     return last_oc or last
 
 
+def logical_lines(block):
+    current = []
+    for line in block.splitlines():
+        code = line.split("#", 1)[0].rstrip()
+        if not code.strip():
+            continue
+        current.append(code.strip().rstrip("\\").strip())
+        if not line.rstrip().endswith("\\"):
+            yield " ".join(current)
+            current = []
+    if current:
+        yield " ".join(current)
+
+
+def oc_verb(command):
+    parts = command.split()
+    if not parts or parts[0] != "oc":
+        return None
+    index = 1
+    valued = {"-n", "--namespace", "--context", "--kubeconfig", "--cluster", "--user", "--as"}
+    while index < len(parts):
+        token = parts[index]
+        if token in valued and index + 1 < len(parts):
+            index += 2
+            continue
+        if token.startswith("-"):
+            index += 1
+            continue
+        return token
+    return None
+
+
+def interactive_command(block):
+    """Commands that wait for a person or never exit on their own."""
+    for command in logical_lines(block):
+        if re.match(r"^\s*(?:nano|vi|vim)\b", command) or re.search(r"\btmux\b.*\battach\b", command):
+            return command
+        verb = oc_verb(command)
+        if verb == "edit":
+            return command
+        if verb == "logs" and re.search(r"(?:^|\s)(?:-f|--follow)(?:\s|$)", command):
+            return command
+        if verb == "get" and re.search(r"(?:^|\s)(?:-w|--watch)(?:\s|$)", command):
+            return command
+    return None
+
+
+def split_runnable(blocks):
+    runnable = []
+    for block in blocks:
+        command = interactive_command(block)
+        if command:
+            return runnable, command
+        runnable.append(block)
+    return runnable, None
+
+
 def rewrite_block(block):
     """Let expected denials finish, and wait out containers that are still starting."""
     heredoc_end = None
@@ -403,15 +460,23 @@ def rewrite_block(block):
         if heredoc:
             heredoc_end = heredoc.group(1)
         flat = " ".join(part.rstrip("\\").strip() for part in group).strip()
-        if flat and not flat.startswith("#") and "||" not in flat and "|" not in flat and "<<" not in flat:
-            if re.match(r"oc new-project\b", flat):
-                group[0] = re.sub(r"^(\s*)oc new-project\b", r"\1grade_new_project", group[0], count=1)
-            elif re.match(r"oc create\b", flat):
-                group[0] = re.sub(r"^(\s*)oc create\b", r"\1grade_allow_exists oc create", group[0], count=1)
-            elif re.match(r"oc auth can-i\b", flat):
-                group[0] = "grade_allow_denial " + group[0].lstrip()
-            elif re.match(r"oc (logs|exec)\b", flat):
-                group[0] = "grade_retry_not_ready " + group[0].lstrip()
+        code = re.sub(r"\s+#.*", "", flat).strip()
+        verb = oc_verb(code) if code and not code.startswith("#") else None
+        plain = verb and "||" not in code and "|" not in code and "<<" not in code
+        if verb == "wait" and "<<" not in code:
+            group[0] = re.sub(r"^(\s*)oc\b", r"\1grade_oc_wait", group[0], count=1)
+        elif plain and verb == "new-project" and re.match(r"oc new-project\b", code):
+            group[0] = re.sub(r"^(\s*)oc new-project\b", r"\1grade_new_project", group[0], count=1)
+        elif plain and (
+            verb in {"create", "expose"}
+            or (verb == "set" and re.search(r"(?:^|\s)volume(?:\s|$)", code))
+        ):
+            # Re-runs hit AlreadyExists for create/expose, and "volume already exists" for --add.
+            group[0] = re.sub(r"^(\s*)oc\b", r"\1grade_allow_exists oc", group[0], count=1)
+        elif plain and verb == "auth" and re.search(r"(?:^|\s)can-i(?:\s|$)", code):
+            group[0] = "grade_allow_denial " + group[0].lstrip()
+        elif plain and verb in {"logs", "exec"}:
+            group[0] = "grade_retry_not_ready " + group[0].lstrip()
         rewritten.extend(group)
         index += 1
     return "\n".join(rewritten) + "\n"
@@ -465,6 +530,8 @@ grade_allow_denial() {
   if [[ "$status" -gt 1 ]]; then
     return "$status"
   fi
+  # can-i exits 1 for "no". That if-test would otherwise become this function's status.
+  return 0
 }
 grade_retry_not_ready() {
   set +x
@@ -486,6 +553,145 @@ grade_retry_not_ready() {
     printf 'grade: waiting for the container (%s/36)\n' "$attempt"
     sleep 5
   done
+  set -x
+  return 1
+}
+grade_timeout_secs() {
+  local raw="${1//\"/}"
+  raw="${raw//\'/}"
+  if [[ "$raw" =~ ^([0-9]+)s$ ]]; then
+    echo "${BASH_REMATCH[1]}"
+  elif [[ "$raw" =~ ^([0-9]+)m$ ]]; then
+    echo $(( BASH_REMATCH[1] * 60 ))
+  elif [[ "$raw" =~ ^([0-9]+)h$ ]]; then
+    echo $(( BASH_REMATCH[1] * 3600 ))
+  elif [[ "$raw" =~ ^([0-9]+)$ ]]; then
+    echo "$raw"
+  else
+    echo 30
+  fi
+}
+grade_wait_failed() {
+  local resource="$1"
+  shift
+  local raw
+  raw=$(oc "$@" get "$resource" -o json 2>/dev/null || true)
+  [[ -n "$raw" ]] || return 1
+  if printf '%s' "$raw" | python3 -c '
+import json, sys
+try:
+    obj = json.loads(sys.stdin.read())
+except json.JSONDecodeError:
+    raise SystemExit(1)
+status = obj.get("status") or {}
+if status.get("phase") in ("Failed", "Error"):
+    raise SystemExit(0)
+for cond in status.get("conditions") or []:
+    kind = str(cond.get("type") or "")
+    state = cond.get("status")
+    reason = str(cond.get("reason") or "")
+    if kind == "Failed" and state == "True":
+        raise SystemExit(0)
+    if kind == "Succeeded" and state == "False" and reason not in (
+        "", "Running", "Pending", "Started", "ResolvingTaskRef"
+    ):
+        raise SystemExit(0)
+raise SystemExit(1)
+'
+  then
+    return 0
+  fi
+  return 1
+}
+grade_oc_wait() {
+  set +x
+  local -a args=("$@")
+  local -a short=()
+  local -a getflags=()
+  local timeout_secs=30
+  local resource=""
+  local replaced=0
+  local i=0
+  local arg
+  while [[ $i -lt ${#args[@]} ]]; do
+    arg="${args[$i]}"
+    case "$arg" in
+      -n|--namespace)
+        getflags+=(-n "${args[$((i + 1))]}")
+        short+=("$arg" "${args[$((i + 1))]}")
+        i=$((i + 2))
+        ;;
+      -n*)
+        getflags+=(-n "${arg#-n}")
+        short+=("$arg")
+        i=$((i + 1))
+        ;;
+      --namespace=*)
+        getflags+=(-n "${arg#*=}")
+        short+=("$arg")
+        i=$((i + 1))
+        ;;
+      --timeout)
+        timeout_secs="$(grade_timeout_secs "${args[$((i + 1))]}")"
+        short+=(--timeout 5s)
+        replaced=1
+        i=$((i + 2))
+        ;;
+      --timeout=*)
+        timeout_secs="$(grade_timeout_secs "${arg#*=}")"
+        short+=(--timeout=5s)
+        replaced=1
+        i=$((i + 1))
+        ;;
+      */*)
+        if [[ "$arg" != --* ]]; then
+          resource="$arg"
+        fi
+        short+=("$arg")
+        i=$((i + 1))
+        ;;
+      *)
+        short+=("$arg")
+        i=$((i + 1))
+        ;;
+    esac
+  done
+  if [[ "$replaced" -eq 0 ]]; then
+    short+=(--timeout=5s)
+  fi
+  local deadline=$((SECONDS + timeout_secs))
+  local next_note=$SECONDS
+  local output status
+  while (( SECONDS < deadline )); do
+    if [[ -n "$resource" ]] && grade_wait_failed "$resource" "${getflags[@]}"; then
+      printf 'grade: %s failed\n' "$resource"
+      oc "${getflags[@]}" get "$resource" \
+        -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason} {.message}{"\n"}{end}' \
+        2>/dev/null || true
+      set -x
+      return 1
+    fi
+    if (( SECONDS >= next_note )); then
+      printf 'grade: still waiting for %s (%ss left)\n' "${resource:-the condition}" "$((deadline - SECONDS))"
+      next_note=$((SECONDS + 60))
+    fi
+    set +e
+    output=$(oc "${short[@]}" 2>&1)
+    status=$?
+    set -e
+    if [[ "$status" -eq 0 ]]; then
+      printf '%s\n' "$output"
+      set -x
+      return 0
+    fi
+    if ! printf '%s\n' "$output" | grep -Eq 'timed out|NotFound|not found'; then
+      printf '%s\n' "$output"
+      set -x
+      return "$status"
+    fi
+    sleep 5
+  done
+  printf 'grade: timed out after %ss waiting for %s\n' "$timeout_secs" "${resource:-the condition}"
   set -x
   return 1
 }
@@ -558,17 +764,23 @@ def grade_page(name, attrs, dry_run, log):
     if missing:
         shown = ", ".join("{" + item + "}" for item in missing)
         return label, "Needs review", f"unresolved {shown}", ""
+    runnable, blocked = split_runnable(rendered)
     if dry_run:
+        if blocked:
+            return label, "Needs review", f"interactive: {blocked}", ""
         return label, "passed", f"dry-run, {len(rendered)} commands", ""
     log.write(f"\n== {label}\n")
     log.flush()
-    finished, code, command, notes, _trace = run_blocks(rendered, log)
-    if finished:
-        return label, "passed", "", ""
-    command = redact(command or f"exit {code}", attrs)
-    notes = [redact(line, attrs) for line in notes]
-    detail = command if not notes else command + "\n" + "\n".join(notes)
-    return label, "error", detail, ""
+    if runnable:
+        finished, code, command, notes, _trace = run_blocks(runnable, log)
+        if not finished:
+            command = redact(command or f"exit {code}", attrs)
+            notes = [redact(line, attrs) for line in notes]
+            detail = command if not notes else command + "\n" + "\n".join(notes)
+            return label, "error", detail, ""
+    if blocked:
+        return label, "Needs review", f"interactive: {blocked}", ""
+    return label, "passed", "", ""
 
 
 def main():
@@ -622,7 +834,8 @@ def main():
             counts[grade] += 1
             track_counts[track][grade] += 1
             shown = DISPLAY[grade]
-            print(f"{label}  {shown}", flush=True)
+            suffix = "  (interactive)" if detail.startswith("interactive:") else ""
+            print(f"{label}  {shown}{suffix}", flush=True)
             log.write(f"GRADE {label} {shown}\n")
             if detail and grade != "passed":
                 log.write(detail + "\n")
