@@ -394,7 +394,11 @@ def rewrite_block(block):
             heredoc_end = heredoc.group(1)
         flat = " ".join(part.rstrip("\\").strip() for part in group).strip()
         if flat and not flat.startswith("#") and "||" not in flat and "|" not in flat and "<<" not in flat:
-            if re.match(r"oc auth can-i\b", flat):
+            if re.match(r"oc new-project\b", flat):
+                group[0] = re.sub(r"^(\s*)oc new-project\b", r"\1grade_new_project", group[0], count=1)
+            elif re.match(r"oc create\b", flat):
+                group[0] = re.sub(r"^(\s*)oc create\b", r"\1grade_allow_exists oc create", group[0], count=1)
+            elif re.match(r"oc auth can-i\b", flat):
                 group[0] = "grade_allow_denial " + group[0].lstrip()
             elif re.match(r"oc (logs|exec)\b", flat):
                 group[0] = "grade_retry_not_ready " + group[0].lstrip()
@@ -404,6 +408,43 @@ def rewrite_block(block):
 
 
 HELPERS = r"""
+grade_new_project() {
+  set +x
+  set +e
+  output=$(oc new-project "$@" 2>&1)
+  status=$?
+  set -e
+  printf '%s\n' "$output"
+  if [[ "$status" -eq 0 ]]; then
+    set -x
+    return 0
+  fi
+  if printf '%s\n' "$output" | grep -q AlreadyExists; then
+    oc project "$1"
+    set -x
+    return 0
+  fi
+  set -x
+  return "$status"
+}
+grade_allow_exists() {
+  set +x
+  set +e
+  output=$("$@" 2>&1)
+  status=$?
+  set -e
+  printf '%s\n' "$output"
+  if [[ "$status" -eq 0 ]]; then
+    set -x
+    return 0
+  fi
+  if printf '%s\n' "$output" | grep -Eq 'AlreadyExists|already exists'; then
+    set -x
+    return 0
+  fi
+  set -x
+  return "$status"
+}
 grade_allow_denial() {
   set +x
   set +e
