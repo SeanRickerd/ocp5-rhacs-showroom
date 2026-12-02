@@ -160,8 +160,8 @@ roxctl --insecure-skip-tls-verify -e "$ROX_CENTRAL_ADDRESS:443" \
 [.console-output]
 [source,bash,subs="+macros,+attributes"]
 ----
-Scan results for image: registry-quay-quay.apps.cluster-rhcms.dyn.redhatworkshops.io/admin/frontend:0.1
-(TOTAL-COMPONENTS: 86, TOTAL-VULNERABILITIES: 24, LOW: 6, MODERATE: 11, IMPORTANT: 6, CRITICAL: 1)
+Scan results for image: registry-quay-quay.apps.cluster-vq6lk.dyn.redhatworkshops.io/admin/frontend:0.1
+(TOTAL-COMPONENTS: 19, TOTAL-VULNERABILITIES: 84, LOW: 24, MODERATE: 30, IMPORTANT: 26, CRITICAL: 4)
 
 +---------------------------+---------+------------------+-----------+------+
 |         COMPONENT         | VERSION |       CVE        | SEVERITY  | CVSS |

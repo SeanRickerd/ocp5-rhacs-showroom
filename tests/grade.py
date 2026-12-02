@@ -2,6 +2,7 @@
 """Grade hands-on modules by running their command-line steps."""
 
 import argparse
+import datetime
 import json
 import os
 import re
@@ -347,6 +348,7 @@ def redact(text, attrs):
 
 def failed_command(trace):
     last = ""
+    last_oc = ""
     for line in trace.splitlines():
         if not line.startswith("+"):
             continue
@@ -357,79 +359,165 @@ def failed_command(trace):
             or command.startswith("set ")
             or command.startswith("cd ")
             or command.startswith("source ")
+            or command.startswith("grade_")
+            or command.startswith("local ")
+            or command.startswith("printf ")
+            or command.startswith("for ")
+            or command.startswith("if ")
         ):
             continue
         last = command
-    return last
+        if command.startswith("oc ") or " oc " in command:
+            last_oc = command
+    return last_oc or last
 
 
-def run_blocks(blocks):
+def rewrite_block(block):
+    """Let expected denials finish, and wait out containers that are still starting."""
+    heredoc_end = None
+    rewritten = []
+    lines = block.splitlines()
+    index = 0
+    while index < len(lines):
+        if heredoc_end:
+            rewritten.append(lines[index])
+            if lines[index].strip() == heredoc_end:
+                heredoc_end = None
+            index += 1
+            continue
+        group = [lines[index]]
+        while group[-1].rstrip().endswith("\\") and index + 1 < len(lines):
+            index += 1
+            group.append(lines[index])
+        heredoc = re.search(r"<<-?\s*['\"]?(\w+)['\"]?", group[-1])
+        if heredoc:
+            heredoc_end = heredoc.group(1)
+        flat = " ".join(part.rstrip("\\").strip() for part in group).strip()
+        if flat and not flat.startswith("#") and "||" not in flat and "|" not in flat and "<<" not in flat:
+            if re.match(r"oc auth can-i\b", flat):
+                group[0] = "grade_allow_denial " + group[0].lstrip()
+            elif re.match(r"oc (logs|exec)\b", flat):
+                group[0] = "grade_retry_not_ready " + group[0].lstrip()
+        rewritten.extend(group)
+        index += 1
+    return "\n".join(rewritten) + "\n"
+
+
+HELPERS = r"""
+grade_allow_denial() {
+  set +x
+  set +e
+  "$@"
+  local status=$?
+  set -e
+  set -x
+  if [[ "$status" -gt 1 ]]; then
+    return "$status"
+  fi
+}
+grade_retry_not_ready() {
+  set +x
+  local attempt output status
+  for attempt in $(seq 1 36); do
+    set +e
+    output=$("$@" 2>&1)
+    status=$?
+    set -e
+    printf '%s\n' "$output"
+    if [[ "$status" -eq 0 ]]; then
+      set -x
+      return 0
+    fi
+    if ! printf '%s\n' "$output" | grep -Eq 'waiting to start|ContainerCreating|container not found|unable to upgrade connection'; then
+      set -x
+      return "$status"
+    fi
+    printf 'grade: waiting for the container (%s/36)\n' "$attempt"
+    sleep 5
+  done
+  set -x
+  return 1
+}
+"""
+
+
+def run_blocks(blocks, log):
     lines = [
         "set -e",
         "set -o pipefail",
         'cd "$HOME"',
-        "set +x",
+        HELPERS.strip(),
         'if [[ -f "$HOME/.acs-roadshow/env" ]]; then',
         '  source "$HOME/.acs-roadshow/env"',
         "fi",
         "set -x",
     ]
     for index, block in enumerate(blocks):
-        lines.append(f"echo __BLOCK_START_{index}__ >&2")
-        lines.append(block.rstrip("\n"))
-        lines.append(f"echo __BLOCK_OK_{index}__ >&2")
+        lines.append(f"echo __BLOCK_START_{index}__")
+        lines.append(rewrite_block(block).rstrip("\n"))
+        lines.append(f"echo __BLOCK_OK_{index}__")
     script = "\n".join(lines) + "\n"
     with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as handle:
         handle.write(script)
         script_path = handle.name
-    trace_path = script_path + ".trace"
+    start = log.tell()
+    log.flush()
     try:
-        with open(trace_path, "w") as trace:
-            completed = subprocess.run(
-                ["bash", script_path],
-                stderr=trace,
-            )
-        trace_text = Path(trace_path).read_text(errors="replace")
-        ok_marker = f"echo __BLOCK_OK_{len(blocks) - 1}__"
+        completed = subprocess.run(
+            ["bash", script_path],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+        log.flush()
+        with open(log.name, errors="replace") as handle:
+            handle.seek(start)
+            trace_text = handle.read()
+        ok_marker = f"__BLOCK_OK_{len(blocks) - 1}__"
         finished = completed.returncode == 0 and ok_marker in trace_text
         command = "" if finished else failed_command(trace_text)
         notes = [
             line for line in trace_text.splitlines()
-            if line.strip() and not line.startswith("+")
+            if line.strip() and not line.startswith("+") and "__BLOCK_" not in line
         ]
-        return finished, completed.returncode, command, notes[-12:]
+        return finished, completed.returncode, command, notes[-12:], trace_text
     finally:
         os.unlink(script_path)
-        if os.path.exists(trace_path):
-            os.unlink(trace_path)
 
 
-def grade_page(name, attrs, dry_run):
+DISPLAY = {
+    "passed": "passed",
+    "Needs review": "needs attention",
+    "error": "error",
+}
+
+
+def grade_page(name, attrs, dry_run, log):
     label = module_id(name)
     text = (PAGES / name).read_text()
     blocks, other_execute, ui = parse_page(text)
     if ui:
-        return label, "Needs review", "UI steps"
+        return label, "Needs review", "UI steps", ""
     if other_execute:
-        return label, "Needs review", "non-shell command"
+        return label, "Needs review", "non-shell command", ""
     if not blocks:
-        return label, "Needs review", "no command-line steps"
+        return label, "Needs review", "no command-line steps", ""
     rendered = [substitute(block, attrs) for block in blocks]
     known = defined_attribute_names() | set(attrs)
     missing = sorted({name for block in rendered for name in unresolved(block, known)})
     if missing:
         shown = ", ".join("{" + item + "}" for item in missing)
-        return label, "Needs review", f"unresolved {shown}"
+        return label, "Needs review", f"unresolved {shown}", ""
     if dry_run:
-        return label, "passed", f"dry-run, {len(rendered)} commands"
-    print(f"== {label}", flush=True)
-    finished, code, command, notes = run_blocks(rendered)
+        return label, "passed", f"dry-run, {len(rendered)} commands", ""
+    log.write(f"\n== {label}\n")
+    log.flush()
+    finished, code, command, notes, _trace = run_blocks(rendered, log)
     if finished:
-        return label, "passed", ""
+        return label, "passed", "", ""
     command = redact(command or f"exit {code}", attrs)
-    notes = [redact(line, attrs) for line in notes if "__BLOCK_" not in line]
+    notes = [redact(line, attrs) for line in notes]
     detail = command if not notes else command + "\n" + "\n".join(notes)
-    return label, "error", detail
+    return label, "error", detail, ""
 
 
 def main():
@@ -439,25 +527,39 @@ def main():
         action="store_true",
         help="Classify modules and substitute attributes without running commands.",
     )
+    parser.add_argument(
+        "--log",
+        help="Write command output here. The terminal prints one grade per module.",
+    )
     args = parser.parse_args()
     if not NAV.is_file():
         print(f"nav not found: {NAV}", file=sys.stderr)
         return 2
+    stamp = datetime.datetime.now().strftime("%Y%m%dT%H%M%S")
+    log_path = Path(args.log) if args.log else ROOT / "tests" / f"grade-{stamp}.log"
     attrs = load_attrs()
     counts = {"passed": 0, "Needs review": 0, "error": 0}
-    results = []
-    for name in nav_pages():
-        label, grade, detail = grade_page(name, attrs, args.dry_run)
-        counts[grade] += 1
-        results.append((label, grade, detail))
-        print(f"{label}  {grade}", flush=True)
-        if detail and grade != "passed":
-            for line in detail.splitlines():
-                print(f"  {line}", flush=True)
-    print(
-        f"Summary: {counts['passed']} passed, {counts['Needs review']} needs review, {counts['error']} error",
-        flush=True,
-    )
+    print(f"Log: {log_path}", flush=True)
+    try:
+        with log_path.open("w") as log:
+            for name in nav_pages():
+                label, grade, detail, _trace = grade_page(name, attrs, args.dry_run, log)
+                counts[grade] += 1
+                shown = DISPLAY[grade]
+                print(f"{label}  {shown}", flush=True)
+                log.write(f"GRADE {label} {shown}\n")
+                if detail and grade != "passed":
+                    log.write(detail + "\n")
+                log.flush()
+            summary = (
+                f"Summary: {counts['passed']} passed, "
+                f"{counts['Needs review']} needs attention, {counts['error']} error"
+            )
+            log.write("\n" + summary + "\n")
+    except KeyboardInterrupt:
+        print("\nStopped.", flush=True)
+        return 130
+    print(summary, flush=True)
     return 1 if counts["error"] else 0
 
 
