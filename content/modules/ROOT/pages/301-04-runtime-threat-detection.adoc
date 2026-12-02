@@ -101,7 +101,7 @@ oc get deploy python-app -n 301-02-python -o jsonpath='{.spec.template.spec.cont
 
 == Debrief
 
-RHACS runtime enforce **blocks the violating action** by killing the pod. That is EoP/Tampering at runtime, not a new detection product. Build-time is removing the packager from the image (xref:101-11-rebuilding-images.adoc[101-11], xref:201-04-shift-left-pipeline.adoc[201-04]). Deploy-time is xref:acs-02-policy-and-risk.adoc[acs-02].
+RHACS runtime enforce **blocks the violating action** by killing the pod. That is EoP/Tampering at runtime, not a new detection product. Build-time is removing the packager from the image (xref:101-11-rebuilding-images.adoc[101-11], xref:201-04-shift-left-pipeline.adoc[201-04]). Deploy-time authoring is xref:301-09-rhacs-policy-creation.adoc[301-09]. Cloning a default deploy policy is xref:acs-02-policy-and-risk.adoc[acs-02].
 
 What breaks without this:
 

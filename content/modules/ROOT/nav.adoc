@@ -33,6 +33,7 @@
 
 .301 - Advanced Enterprise & Zero-Trust
 * xref:advanced-INDEX.adoc[301 Labs Overview]
+* xref:301-09-rhacs-policy-creation.adoc[301-09 - RHACS policy lifecycles, origin, and policy as code]
 * xref:301-01-platform-security-governance.adoc[301-01 - STRIDE PolicySet (RHACM)]
 * xref:301-02-gitops-policy-compliance.adoc[301-02 - GitOps UBI Python (Red Hat catalog)]
 * xref:301-03-multi-tenant-zero-trust-network.adoc[301-03 - AdminNetworkPolicy Zero-Trust]

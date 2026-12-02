@@ -8,13 +8,16 @@ xref:index.adoc[← Back to HOME]
 
 == Overview
 
-These advanced labs are the **enterprise scale-up of the xref:201-11-threat-modeling-control-mapping.adoc[201-11] STRIDE map**: RHACM PolicySet, GitOps of a Red Hat catalog Python image, AdminNetworkPolicy, ACS runtime enforce, Splunk+ACS IR, supply-chain admission, encryption inventory, and SPIFFE workload identity.
+These advanced labs are the **enterprise scale-up of the xref:201-11-threat-modeling-control-mapping.adoc[201-11] STRIDE map**: RHACM PolicySet, GitOps of a Red Hat catalog Python image, AdminNetworkPolicy, ACS policy authoring, ACS runtime enforce, Splunk+ACS IR, supply-chain admission, encryption inventory, and SPIFFE workload identity.
+
+Start the RHACS policy work at xref:301-09-rhacs-policy-creation.adoc[301-09]: lifecycles and the wizard, ATT&CK on a policy, system versus local versus external ownership, then policy as code, testing, and scale. xref:301-04-runtime-threat-detection.adoc[301-04] is the later runtime enforcement lab.
 
 Topics covered:
 
 * Platform-wide security governance (STRIDE PolicySet)
 * GitOps of a digest-pinned UBI Python image (https://images.redhat.com/[Red Hat Images])
 * Multi-tenant zero-trust with AdminNetworkPolicy
+* RHACS policy lifecycles, origin, and policy as code
 * RHACS runtime policies that kill violating processes
 * Incident response with Splunk audit + RHACS
 * Supply-chain digest admission for catalog images
@@ -56,4 +59,7 @@ Audience and prerequisites:
 
 |xref:301-08-zero-trust-workload-identity.adoc[301-08]
 |Zero-Trust Workload Identity (SPIFFE/ZTWIM)
+
+|xref:301-09-rhacs-policy-creation.adoc[301-09]
+|Policy lifecycles, ATT&CK, origin, and policy as code
 |===

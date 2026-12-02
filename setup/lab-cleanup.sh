@@ -336,6 +336,18 @@ case "${MODULE}" in
   301-07)
     echo "No cluster objects created by this module."
     ;;
+  301-09)
+    if oc get crd securitypolicies.config.stackrox.io >/dev/null 2>&1; then
+      if oc get ns rhacs-operator >/dev/null 2>&1; then
+        oc delete securitypolicy.config.stackrox.io 301-09-require-owner-annotation -n rhacs-operator --ignore-not-found
+      fi
+      if oc get ns stackrox >/dev/null 2>&1; then
+        oc delete securitypolicy.config.stackrox.io 301-09-require-owner-annotation -n stackrox --ignore-not-found
+      fi
+    fi
+    delete_projects 301-09-policy
+    rm -f /tmp/301-09-owner-missing.yaml 2>/dev/null || true
+    ;;
   301-08)
     bash "${SCRIPT_DIR}/ztwim-lab/configure-ztwim-postgresql-lab.sh" cleanup
     WAIT_NAMESPACES+=(postgresql-spiffe postgresql-spiffe-client)
