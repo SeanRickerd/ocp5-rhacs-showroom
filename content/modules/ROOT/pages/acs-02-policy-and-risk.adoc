@@ -322,7 +322,7 @@ image::04-deploy-00.png[link=self, window=blank, width=100%]
 [start=4]
 . Give the policy a new name, such as `Alpine Linux Package Manager in Image - Enforce Deploy`. The best practice would be to add a description for future policy enforcers as well:
 
-[source,bash,subs="+macros,+attributes",role=execute]
+[source,text]
 ----
 Alpine Linux Package Manager in Image - Enforce Deploy
 ----

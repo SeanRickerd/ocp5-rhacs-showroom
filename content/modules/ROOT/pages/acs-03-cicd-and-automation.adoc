@@ -42,7 +42,7 @@ image::05-acm-02.png[link=self, window=blank, width=100%]
 . Configure the Application:
 * Name: Give the application the name *pac-custom-policies*:
 
-[source,bash,subs="+macros,+attributes",role=execute]
+[source,text]
 ----
 pac-custom-policies
 ----

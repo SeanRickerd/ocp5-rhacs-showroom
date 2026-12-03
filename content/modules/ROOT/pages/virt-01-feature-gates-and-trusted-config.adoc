@@ -70,9 +70,14 @@ oc get csv -n openshift-cnv -o custom-columns=NAME:.metadata.name,VERSION:.spec.
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc patch hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n openshift-cnv --type='json' -p='[
-  {"op": "replace", "path": "/spec/featureGates/nonRoot", "value": true}
-]'
+current=$(oc get hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n openshift-cnv -o jsonpath='{.spec.featureGates.nonRoot}')
+if [[ -z "$current" || "$current" == "true" ]]; then
+  echo "nonRoot=${current:-unset}; skip patch"
+else
+  oc patch hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n openshift-cnv --type='json' -p='[
+    {"op": "replace", "path": "/spec/featureGates/nonRoot", "value": true}
+  ]'
+fi
 ----
 ====
 
@@ -101,9 +106,14 @@ oc get hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n opensh
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc patch hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n openshift-cnv --type='json' -p='[
-  {"op": "replace", "path": "/spec/featureGates/persistentReservation", "value": false}
-]'
+current=$(oc get hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n openshift-cnv -o jsonpath='{.spec.featureGates.persistentReservation}')
+if [[ "$current" == "true" ]]; then
+  oc patch hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n openshift-cnv --type='json' -p='[
+    {"op": "replace", "path": "/spec/featureGates/persistentReservation", "value": false}
+  ]'
+else
+  echo "persistentReservation=${current:-unset}; leave it"
+fi
 ----
 ====
 
@@ -132,9 +142,14 @@ oc get hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n opensh
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc patch hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n openshift-cnv --type='json' -p='[
-  {"op": "replace", "path": "/spec/featureGates/downwardMetrics", "value": false}
-]'
+current=$(oc get hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n openshift-cnv -o jsonpath='{.spec.featureGates.downwardMetrics}')
+if [[ "$current" == "true" ]]; then
+  oc patch hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n openshift-cnv --type='json' -p='[
+    {"op": "replace", "path": "/spec/featureGates/downwardMetrics", "value": false}
+  ]'
+else
+  echo "downwardMetrics=${current:-unset}; leave it"
+fi
 ----
 ====
 
@@ -163,9 +178,14 @@ oc get hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n opensh
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc patch hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n openshift-cnv --type='json' -p='[
-  {"op": "remove", "path": "/spec/storageImport/insecureRegistries"}
-]'
+current=$(oc get hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n openshift-cnv -o jsonpath='{.spec.storageImport.insecureRegistries}')
+if [[ -n "$current" ]]; then
+  oc patch hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n openshift-cnv --type='json' -p='[
+    {"op": "remove", "path": "/spec/storageImport/insecureRegistries"}
+  ]'
+else
+  echo "insecureRegistries is empty"
+fi
 ----
 ====
 

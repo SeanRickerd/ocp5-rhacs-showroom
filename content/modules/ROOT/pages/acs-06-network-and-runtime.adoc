@@ -62,7 +62,7 @@ Package managers like apt, apk, and yum/dnf belong on hosts, not in running cont
 
 . Click the *Actions* button, then click *CLONE policy*. Then give it the name "Alpine Linux Package Manager Execution - Runtime":
 
-[source,bash,subs="+macros,+attributes",role=execute]
+[source,text]
 ----
 Alpine Linux Package Manager Execution - Runtime
 ----
@@ -151,7 +151,7 @@ oc get --all-namespaces networkpolicies -o json | jq '[.items[] | select((.metad
 
 
 *Sample output*
-[source,bash,subs="+macros,+attributes",role=execute]
+[source,text]
 ----
 [
  "medical",
@@ -238,7 +238,7 @@ cat $TUTORIAL_HOME/kubernetes-manifests/medical-application/backend/everything.y
 ----
 
 *Sample output*
-[source,bash,subs="+macros,+attributes",role=execute]
+[source,text]
 ----
 # Deployment named "varnish"
 # Listens on :8080
@@ -330,9 +330,9 @@ INFO:   in file: /home/lab-user/demo-apps/kubernetes-manifests/medical-applicati
 backend/varnish[Deployment] => backend/api-server[Deployment] : TCP 9001
 ----
 
-[source,bash,subs="+macros,+attributes",role=execute]
+*Sample output*
+[source,text]
 ----
-[lab-user@bastion ~]$ oc get --all-namespaces networkpolicies -o json | jq '[.items[] | select((.metadata.namespace | startswith("openshift") | not) and (.metadata.namespace | startswith("kube-") | not) and .metadata.namespace != "default") | .metadata.namespace] | unique'
 [
  "backend",
  "medical",

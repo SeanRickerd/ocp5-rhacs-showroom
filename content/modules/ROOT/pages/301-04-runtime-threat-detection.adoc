@@ -59,7 +59,7 @@ In RHACS: **Platform Configuration → Policy Management**. Search **Red Hat Pac
 ====
 **Actions → Clone policy**. Name:
 
-[source,bash,subs="+macros,+attributes",role=execute]
+[source,text]
 ----
 Red Hat Package Manager Execution - Runtime
 ----

@@ -57,18 +57,26 @@ oc get hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n opensh
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-Example: drop PCI allow-list index 0 (only if the audit listed devices you do not want)
-oc patch hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n openshift-cnv --type='json' -p='[
-  {"op": "remove", "path": "/spec/permittedHostDevices/pciHostDevices/0"}
-]'
+pci=$(oc get hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n openshift-cnv -o jsonpath='{.spec.permittedHostDevices.pciHostDevices}')
+if [[ -n "$pci" ]]; then
+  oc patch hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n openshift-cnv --type='json' -p='[
+    {"op": "remove", "path": "/spec/permittedHostDevices/pciHostDevices/0"}
+  ]'
+else
+  echo "no pciHostDevices; nothing to remove"
+fi
 ----
 
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-Remove all permitted devices (only if the entire list is unjustified)
-oc patch hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n openshift-cnv --type='json' -p='[
-  {"op": "remove", "path": "/spec/permittedHostDevices"}
-]'
+devices=$(oc get hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n openshift-cnv -o jsonpath='{.spec.permittedHostDevices}')
+if [[ -n "$devices" ]]; then
+  oc patch hyperconvergeds.v1beta1.hco.kubevirt.io kubevirt-hyperconverged -n openshift-cnv --type='json' -p='[
+    {"op": "remove", "path": "/spec/permittedHostDevices"}
+  ]'
+else
+  echo "permittedHostDevices is empty"
+fi
 ----
 ====
 
