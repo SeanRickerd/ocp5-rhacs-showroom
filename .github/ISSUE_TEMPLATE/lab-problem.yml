@@ -1,0 +1,41 @@
+name: Lab problem
+description: A lab step failed, or the instructions do not match the cluster.
+title: "[Lab] "
+labels:
+  - bug
+assignees:
+  - mfosterrox
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe what the lab asked you to do and what the cluster did instead. Leave out passwords, tokens, and kubeconfig contents.
+  - type: input
+    id: module
+    attributes:
+      label: Module
+      description: Page or lab id, for example acs-02 or 201-04.
+      placeholder: acs-02-policy-and-risk
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What the lab says should happen
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Include the command and the error text. Do not paste secrets.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Cluster host or guid, if you have one.
+      placeholder: cluster-example
+    validations:
+      required: false

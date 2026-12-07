@@ -1,0 +1,32 @@
+name: Content change
+description: A wording, navigation, or module change in the Showroom content.
+title: "[Content] "
+labels:
+  - documentation
+assignees:
+  - mfosterrox
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Point at the page that should change and say what the reader should see instead.
+  - type: input
+    id: page
+    attributes:
+      label: Page
+      description: AsciiDoc page or nav entry.
+      placeholder: content/modules/ROOT/pages/index.adoc
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: Requested change
+    validations:
+      required: true
+  - type: textarea
+    id: reason
+    attributes:
+      label: Why it should change
+    validations:
+      required: false

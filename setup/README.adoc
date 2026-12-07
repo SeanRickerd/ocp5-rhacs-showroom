@@ -1,4 +1,4 @@
-= ACME Incident Workshop — Cluster Setup
+= Cluster Setup
 
 Run these scripts as *cluster-admin* before delivering the OpenShift Security Roadshow ACS modules with end-of-module incident exercises.
 
@@ -61,6 +61,8 @@ export LIGHTSPEED_DEFAULT_MODEL=claude-sonnet-4-20250514
 
 == Deploy per-attendee environments
 
+On a GitOps roadshow cluster, Application `security-response` deploys suffix `1` (`payment-gateway-1` and `vulnerable-workload-1`). That suffix matches the Showroom attribute `workshop_user_suffix`. Use the script when you need more suffixes.
+
 [source,bash]
 ----
 # Default: 30 attendee environments (payment-gateway-1 .. payment-gateway-30)
@@ -79,17 +81,21 @@ Attendees use the Showroom attribute `{workshop_user_suffix}` matching their ass
 
 == Attendee lab environment (bastion)
 
-Attendees clone `ocp5-rhacs-showroom`, then run `setup/lab-environment.sh`. Cluster-wide RHACS, Compliance Operator, collector networking, Central settings, and demo-apps are already synced by OpenShift GitOps. The bastion script configures the RHACS CLI token and builds/pushes Quay images:
+Attendees clone `ocp5-rhacs-showroom`, then run `setup/lab-environment.sh`. OpenShift GitOps already syncs RHACS, Quay (including the public MinIO image and the private workshop images), the Central Quay integration, Compliance Operator, collector networking, demo-apps, the MCP servers, and OpenShift Lightspeed. Lightspeed is preconfigured with the platform model. The bastion script reads Quay and RHACS credentials into `~/.bashrc`, creates a Quay account token (`QUAY_TOKEN`), and installs `cosign`, `oc-mirror`, `ec`, and `mvn`.
+
+Patient-portal is not part of that init. ACS module 1 makes the Quay repositories public, then runs `--deploy-skupper-only`.
 
 [source,bash]
 ----
 git clone https://github.com/rhpds/ocp5-rhacs-showroom.git
 cd ocp5-rhacs-showroom
-bash setup/lab-environment.sh --quay-user QUAYADMIN --quay-password 'password'
-bash setup/lab-environment.sh --deploy-skupper-only
+bash setup/lab-environment.sh
+source ~/.bashrc
 ----
 
 Use `--rhacs-configure` or `--apply-demo-apps` only on brownfield clusters that are not GitOps-managed.
+
+The in-module progress check is unpublished. `setup/lab-run.sh` still replays a module's solution commands and scores exit codes, so it is not linked from the hands-on pages until it verifies current state without re-running the lab. Cleanup is still separate and does not grade.
 
 Attendees record module completion by running `setup/lab-cleanup.sh` at the end of each module (documented as a routine cleanup step). Each successful cleanup writes a marker line to `~/.acs-roadshow/progress` on the bastion for instructor verification / gameify scoring:
 
@@ -117,6 +123,20 @@ python3 main.py --csv bastions.csv
 python3 main.py --csv bastions.csv --modules 101-01,101-02,00
 ----
 
+== Update running environments
+
+From a bastion CSV (`host,port,user,password,email`, the same columns as `gameify/bastions.csv`), refresh the Showroom guide or re-run bastion setup on every environment. See `updates/README.md`. Do not commit the credential CSV.
+
+[source,bash]
+----
+cd updates
+python3 -m pip install -r requirements.txt
+python3 refresh_showroom.py --csv bastions.csv
+python3 configure_environments.py --csv bastions.csv
+----
+
+`refresh_showroom.py` restarts the Showroom deployment so its init container reclones the configured git ref. `configure_environments.py` fast-forwards `~/ocp5-rhacs-showroom` on each bastion and runs `setup/lab-environment.sh`, then reports whether that environment is up to date and configured.
+
 == Optional cluster theming
 
 To brand the console as ACME Financial Services, apply console customization from the upstream workshop:
@@ -128,7 +148,7 @@ https://github.com/jmhbnz/workshops/tree/main/data/security-new[security-new REA
 ----
 oc get pods -n payment-gateway-1
 oc get pods -n vulnerable-workload-1
-oc exec -n payment-gateway-1 payment-gateway --container httpd -- ls /tmp/.hidden_toolkit/
+oc exec -n payment-gateway-1 deploy/payment-gateway --container httpd -- ls /tmp/.hidden_toolkit/
 
 # RHACS add-ons
 oc get pods -n stackrox-mcp

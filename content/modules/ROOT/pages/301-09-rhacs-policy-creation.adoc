@@ -1,0 +1,441 @@
+= RHACS policy creation, ownership, and scale
+:role: Advanced Detection & Response
+:skills: RHACS lifecycles, MITRE ATT&CK, policy origin, policy as code
+:labid: LAB-301-09
+:toc:
+:toclevels: 1
+:icons: font
+
+**Duration:** ~45 minutes
+
+== Overview
+
+A Red Hat Advanced Cluster Security for Kubernetes (RHACS) policy is a match rule plus a lifecycle plus a response. The lifecycle decides which criteria exist and what enforcement is allowed to do. The origin of the policy decides who is allowed to change it: Red Hat, the console, or Git.
+
+This lab walks that model in order.
+
+* Lifecycles, the create-policy wizard, MITRE ATT&CK on a policy, and the mistakes that stall a first policy
+* System, locally managed, and externally managed policies
+* Policy as code, how to test a policy, and how to run many policies without a pile of one-off rules
+
+xref:301-04-runtime-threat-detection.adoc[301-04] is the runtime enforcement lab. xref:acs-02-policy-and-risk.adoc[acs-02] clones a default image policy. xref:acs-03-cicd-and-automation.adoc[acs-03] uses `roxctl` in a pipeline. Stay here until the wizard, the origin column, and the custom resource are familiar.
+
+== Why it matters
+
+Teams get stuck when they treat every policy as a form with the same fields. Build, deploy, and runtime do not share a field list, they do not store results the same way, and they do not enforce the same way. A second stuck point is editing the copy that is not the source of truth: a system policy, a local policy, or a Git-managed policy.
+
+== Your mission
+
+Build two deployments in `301-09-policy`. Walk the create-policy wizard until the preview is right, and leave without saving. Read ATT&CK on a system policy, and leave it empty on a hygiene rule. Sort the catalog by origin. Apply the same rule as a `SecurityPolicy` custom resource, confirm it is externally managed, and test it against the pair of deployments.
+
+=== Prerequisites
+
+* RHACS Central reachable (xref:acs-00-setup-install-navigation.adoc[acs-00]), console open from the right-hand panel
+* Permission to create a namespace, a Deployment, and a custom resource in the Central namespace
+* RHACS 5.0 wizard names: *Details*, *Lifecycle*, *Rules*, then *Policy behavior* (*Resources*, *Filters*, *Actions*), then *Review*
+
+Click each step for the full solution.
+
+== Part 1: Lifecycles, the wizard, and ATT&CK
+
+The lifecycle is the first decision. It selects the criteria, the place the check runs, and the enforcement action that is even offered.
+
+* *Build* runs in a pipeline through `roxctl image check`. Criteria are image registry, image contents, and image scanning. Central does not store build violations. Enforcement fails the pipeline check.
+* *Deploy* runs when a workload is created or updated, and again when RHACS rescans. Criteria add workload configuration to the image fields. Enforcement rejects admission when the cluster admission controller is enforcing. When it is not, RHACS scales the workload to zero replicas. Pods that are already running stay until the next change.
+* *Build and Deploy* is both of the above. Use it when the same image rule must fail a pipeline and a deploy.
+* *Runtime* runs when something happens. *Deployment* watches process and file activity and can delete the pod. *Audit logs* watches Kubernetes API operations that already happened, so there is no enforcement. *Node* watches host activity and does not enforce either.
+
+Event sources appear only after you select *Runtime*.
+
+=== The wizard
+
+Open *Platform Configuration*, then *Policy Management*, then *Create policy*.
+
+.Details. Name the standard, and write the text another person will use to fix it
+[%collapsible]
+====
+On *Details*:
+
+* *Name:* `301-09 Require owner annotation`. Five to 128 characters. No newline. No dollar sign.
+* *Severity:* *Low*. Severity sorts the violation. It does not change the match.
+* *Categories:* *Security Best Practices*. Categories are how the catalog and the dashboard group policies.
+* *Description:* Workloads in the lab namespace must carry annotation `security.example/owner=platform`.
+* *Rationale:* The annotation names the team that owns the workload.
+* *Guidance:* Set annotation `security.example/owner` to `platform` on the Deployment and the pod template.
+* Leave *MITRE ATT&CK* empty on this policy. The next step says when a tactic belongs here.
+
+Select *Next*.
+====
+
+.Lifecycle. Select Deploy
+[%collapsible]
+====
+Select *Deploy*. Leave *Build*, *Build and Deploy*, and *Runtime* unselected.
+
+Select *Next*. If you change this later, criteria that do not belong to the new stage are dropped. That is why a privileged-container field disappears when someone switches the policy to *Build*.
+====
+
+.Rules. One criterion in one rule
+[%collapsible]
+====
+Open *Workload configuration*, then *Deployment metadata*. Drag *Required annotation* into *Rule 1*.
+
+* Key `security.example/owner` and value `platform`, when the criterion has two boxes.
+* `security.example/owner=platform`, when the criterion is one box.
+
+Read the AND or OR control on the criterion before you add anything else. Criteria in the same rule are combined. *Add a new rule* creates another way for the policy to match. A second rule is how a tight standard turns into a wide one.
+
+Select *Next*.
+====
+
+.Resources, Filters, and Actions. Scope first, Inform until the preview is the list you meant
+[%collapsible]
+====
+On *Resources*, under *Included resources*, select *Add inclusion*. Set *Namespace* to `301-09-policy`. Leave *Cluster* empty unless you must pin one cluster. Do not add an exclusion.
+
+An empty inclusion list applies the policy to every cluster and namespace except exclusions.
+
+On *Filters*, leave *Container types* at the default. This step is where a noisy policy later skips init containers. Leave it alone on a first policy.
+
+On *Actions*:
+
+* *Activation state:* *Enable*
+* *Enforcement:* *Inform*
+* Leave *Inform and enforce* unselected. *Enforce on Deploy* is hidden until that is selected.
+* *Notifiers:* none. The list stays empty until an integration exists under *Platform Configuration*, *Integrations*.
+
+Select *Next*.
+====
+
+.Review. Read the preview, then leave the wizard without saving
+[%collapsible]
+====
+*Preview violations* shows deploy and build matches RHACS can already see. It does not show runtime matches. Those exist only after the event.
+
+For this draft you want `owner-missing` in `301-09-policy` after Part 1's workloads exist, and you do not want `owner-set` or any other namespace. An empty preview means the sensor has not reported the namespace yet. Wait and reopen the preview. Widening the scope to force a row is the wrong fix.
+
+Select *Cancel*. Part 3 stores this rule in Git. Saving it here as well creates a second policy with the same intent.
+====
+
+=== ATT&CK on a policy
+
+ATT&CK on a policy is a label for people reading the violation. Under *MITRE ATT&CK*, *Add tactic* chooses the column. *Add technique* chooses the row. One tactic can carry more than one technique. The label does not change the criteria, the lifecycle, or enforcement.
+
+Map a tactic when the criterion is adversary behavior.
+
+* A privileged container is a privilege-escalation and escape-to-host condition. Open the system policy whose name contains *Privileged* and read the tactic and technique Red Hat attached. Leave that policy unchanged.
+* A package manager or a shell in a running container is execution. Runtime policies are where that mapping usually belongs. xref:301-04-runtime-threat-detection.adoc[301-04] is that lab.
+* A missing owner annotation is an ownership standard. It does not name a technique. Leaving ATT&CK empty is the accurate choice. Filling it so the chart looks complete teaches the wrong lesson.
+
+=== Hiccups that stop a first policy
+
+* The field you want is missing. The lifecycle does not offer it. Go back to *Lifecycle*. Process fields exist for runtime. Image CVE fields exist for build and deploy.
+* The preview is the whole cluster. *Included resources* was empty at save.
+* Build "did nothing" on the Violations page. Build results are returned to `roxctl image check`. They are not stored.
+* Runtime preview is empty. The preview cannot see a future process. Cause the event, or accept that this stage has no preview.
+* *Enforce on Deploy* did not block. Admission controller enforcement is off for that cluster, so RHACS scales replicas to zero instead, and only on the next change. Pods that are already up stay up.
+* *Enforce* is unavailable. The event source is *Audit logs* or *Node*. Those events already happened.
+* The policy name is rejected. Length, a newline, or a `$`.
+* Two violations for one mistake. A system policy and a local clone are both enabled. A clone does not replace the original.
+* The notifier you expected is missing. Create the integration first.
+* A console edit vanished the next day. The policy is externally managed. Git applied the previous object again. Part 2 covers that.
+
+== Part 2: System, locally managed, and externally managed
+
+The *Origin* column on *Policy Management* is the ownership model. Sort or filter it before you edit anything.
+
+* *System* policies ship with RHACS. The criteria are locked. Product updates can change them. You can disable one. You cannot rewrite it. *Clone policy* makes a separate copy. The original keeps firing if it is still enabled. *Save as Custom Resource* is refused for a system policy.
+* *Locally managed* policies were created in the portal or through the API and live in Central's database. The portal is the source of truth. A database backup is the copy. Nothing in Git will restore a console edit you did not export.
+* *Externally managed* policies come from a `SecurityPolicy` custom resource (`config.stackrox.io/v1alpha1`) in the same namespace as Central. Git, or whatever applies that object, is the source of truth. A portal edit is overwritten on the next sync. Delete the custom resource to remove the policy. Deleting only the portal row does not survive the next apply.
+
+Use each origin for what it is good at.
+
+* Leave system policies in place for the Red Hat baseline, unless you have a written reason to disable one.
+* Use a locally managed policy to learn the wizard and to try a rule. Export it before anyone depends on it.
+* Use an externally managed policy for a standard the team intends to keep, review, and promote.
+
+.On Policy Management, read Origin for a system policy and note whether any row is already externally managed. Expect system policies. Expect your unsaved draft to be absent
+[%collapsible]
+====
+Open *Platform Configuration*, *Policy Management*. Find a policy whose origin is *System* and whose name contains *Privileged*. Open it far enough to see the locked criteria and the ATT&CK values. Close it without saving.
+
+If a row is already *Externally managed*, open it and note that the editor is not the place to change criteria. Part 3 adds one of your own.
+====
+
+.List SecurityPolicy objects on the cluster. An empty list is a valid result before Part 3
+[%collapsible]
+====
+[source,bash,subs="+macros,+attributes",role=execute]
+----
+oc get securitypolicies.config.stackrox.io -A -o custom-columns=NAME:.metadata.name,NAMESPACE:.metadata.namespace,POLICY:.spec.policyName
+----
+====
+
+== Part 3: Policy as code, testing, and scale
+
+=== Policy as code
+
+A custom resource is the same policy with a reviewable diff. Practices that keep that diff honest:
+
+* One file, one `SecurityPolicy`, one concern. A file that ORs an annotation rule with a CVE rule cannot be reviewed.
+* Apply it in the Central namespace (`rhacs-operator` on this installation, `stackrox` on older installs). A custom resource in the application namespace is ignored.
+* Set `scope` before the first apply. The default scope is every namespace.
+* Keep `enforcementActions` empty until a test has passed. That is *Inform*.
+* Set `policyVersion` to `1.1`.
+* Do not set the policy as a default. Defaults are the system catalog.
+* Put the file in Git. The pull request is the change record. Promote enforcement by changing `enforcementActions` in that file, then syncing.
+* Keep a lab Central and a production Central as separate directories or branches when their enforcement differs. Do not click *Inform and enforce* on production to "try it."
+* Do not copy a system policy into Git so you can drift from Red Hat's copy. Add a custom resource for a standard Red Hat does not ship. If you need a tighter copy of a system rule, disable is a separate decision from authoring, and both copies will fire while both are enabled.
+
+.Create the lab namespace and the known-bad and known-good deployments. Expect both deployments to exist
+[%collapsible]
+====
+`owner-missing` has no owner annotation. `owner-set` has `security.example/owner=platform` on the Deployment and on the pod template. The pod does not need to be Ready. Deploy-time evaluation uses the workload spec.
+
+[source,bash,subs="+macros,+attributes",role=execute]
+----
+oc apply -f - <<'EOF'
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: 301-09-policy
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: owner-missing
+  namespace: 301-09-policy
+  labels:
+    app: owner-missing
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: owner-missing
+  template:
+    metadata:
+      labels:
+        app: owner-missing
+    spec:
+      containers:
+      - name: app
+        image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+        command: ["sleep", "infinity"]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: owner-set
+  namespace: 301-09-policy
+  labels:
+    app: owner-set
+  annotations:
+    security.example/owner: platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: owner-set
+  template:
+    metadata:
+      labels:
+        app: owner-set
+      annotations:
+        security.example/owner: platform
+    spec:
+      containers:
+      - name: app
+        image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+        command: ["sleep", "infinity"]
+EOF
+----
+====
+
+.Confirm the pair differs by the owner annotation. Expect a match on owner-set only
+[%collapsible]
+====
+[source,bash,subs="+macros,+attributes",role=execute]
+----
+oc get deploy owner-set -n 301-09-policy -o yaml | grep -q 'security.example/owner: platform'
+oc get deploy owner-missing -n 301-09-policy -o yaml | grep -q 'security.example/owner' && exit 1 || true
+----
+====
+
+.Apply the policy as a custom resource in the Central namespace. Expect securitypolicy created or configured
+[%collapsible]
+====
+`enforcementActions` is empty, so the policy informs. `mitreAttackVectors` is empty on purpose. Scope is the lab namespace only.
+
+[source,bash,subs="+macros,+attributes",role=execute]
+----
+if oc get ns rhacs-operator >/dev/null 2>&1; then
+  CENTRAL_NS=rhacs-operator
+elif oc get ns stackrox >/dev/null 2>&1; then
+  CENTRAL_NS=stackrox
+else
+  echo "Central namespace not found"
+  exit 1
+fi
+oc apply -n "$CENTRAL_NS" -f - <<'EOF'
+apiVersion: config.stackrox.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: 301-09-require-owner-annotation
+spec:
+  policyName: "301-09 Require owner annotation"
+  description: "Workloads in the lab namespace must carry annotation security.example/owner=platform."
+  rationale: "The annotation names the team that owns the workload."
+  remediation: "Set security.example/owner=platform on the Deployment and the pod template."
+  disabled: false
+  categories:
+    - "Security Best Practices"
+  lifecycleStages:
+    - "DEPLOY"
+  eventSource: "NOT_APPLICABLE"
+  severity: "LOW_SEVERITY"
+  enforcementActions: []
+  scope:
+    - namespace: "301-09-policy"
+  policyVersion: "1.1"
+  policySections:
+    - sectionName: "owner-annotation"
+      policyGroups:
+        - fieldName: "Required Annotation"
+          booleanOperator: "OR"
+          negate: false
+          values:
+            - value: "security.example/owner=platform"
+  mitreAttackVectors: []
+EOF
+----
+====
+
+.Confirm the object is present. Expect the policy name in the Central namespace
+[%collapsible]
+====
+[source,bash,subs="+macros,+attributes",role=execute]
+----
+oc get securitypolicies.config.stackrox.io -A -o custom-columns=NAME:.metadata.name,NAMESPACE:.metadata.namespace,POLICY:.spec.policyName | grep 301-09-require-owner-annotation
+----
+
+In the portal, refresh *Policy Management*. The row *301-09 Require owner annotation* shows origin *Externally managed*. Further edits belong in the custom resource.
+====
+
+=== Testing
+
+Test in this order. Stop when a step shows the wrong scope.
+
+. *Preview* in the wizard, before a local save. Deploy and build only. Runtime has nothing to preview.
+. *A known-bad and a known-good workload* in the scoped namespace. One must violate. One must not. If both violate, the criterion is wider than you think. If neither violates, the scope or the field value is wrong.
+. *`roxctl deployment check`* for a deploy policy, and *`roxctl image check`* for a build policy. In *Inform*, the policy is listed and the check can still succeed. After `enforcementActions` includes deploy or build enforcement, a violation fails the command. Other enforced policies on the same manifest can fail the check too. Read the policy name in the output before you blame the rule you just wrote.
+. *Cause the event* for a runtime policy. There is no preview. xref:301-04-runtime-threat-detection.adoc[301-04] does that with a package manager.
+. *Fix the workload and reassess.* On *Policy Management*, *Reassess all*. The violation should clear. Disabling the policy to clear a page hides every future match.
+
+.Write a manifest for the known-bad deployment and run deployment check when roxctl and a token are available. Expect either a printed result or a skip message
+[%collapsible]
+====
+Other enforced policies on `ubi-minimal` can fail this check. The new policy is *Inform*, so it is reported as a violation and does not, by itself, fail the command.
+
+[source,bash,subs="+macros,+attributes",role=execute]
+----
+cat > /tmp/301-09-owner-missing.yaml <<'EOF'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: owner-missing
+  namespace: 301-09-policy
+  labels:
+    app: owner-missing
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: owner-missing
+  template:
+    metadata:
+      labels:
+        app: owner-missing
+    spec:
+      containers:
+      - name: app
+        image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+        command: ["sleep", "infinity"]
+EOF
+if ! command -v roxctl >/dev/null 2>&1 || [[ -z "${ROX_API_TOKEN:-}" || -z "${ROX_CENTRAL_ADDRESS:-}" ]]; then
+  echo "roxctl, ROX_API_TOKEN, or ROX_CENTRAL_ADDRESS is unset. Use Violations in the console."
+else
+  roxctl -e "${ROX_CENTRAL_ADDRESS}:443" deployment check --file /tmp/301-09-owner-missing.yaml --insecure-skip-tls-verify || echo "deployment check reported enforced policies. Read the policy names above."
+fi
+----
+====
+
+.Add the annotation to owner-missing and confirm both deployments carry it. Expect both greps to match
+[%collapsible]
+====
+[source,bash,subs="+macros,+attributes",role=execute]
+----
+oc annotate deployment owner-missing -n 301-09-policy security.example/owner=platform --overwrite
+oc patch deployment owner-missing -n 301-09-policy --type=merge -p '{"spec":{"template":{"metadata":{"annotations":{"security.example/owner":"platform"}}}}}'
+oc get deploy owner-missing -n 301-09-policy -o yaml | grep -q 'security.example/owner: platform'
+oc get deploy owner-set -n 301-09-policy -o yaml | grep -q 'security.example/owner: platform'
+----
+
+Return to *Violations* or select *Reassess all*. `owner-missing` drops off *301-09 Require owner annotation* after the next evaluation. The deployment stays.
+====
+
+=== Scale
+
+When the catalog is large, the failure mode is duplicate rules and unbounded scope, more often than a missing criterion.
+
+* Search by *Origin* before you add a policy. If a system policy already expresses the control, do not author a second one.
+* Put standards you own in Git as custom resources. Put experiments in the portal, then export or delete them.
+* Scope with a namespace, a cluster, or a RE2 regular expression on the namespace. One policy can cover `payments-.*` without a copy per namespace.
+* Keep one concern in each policy so a disable, an exception, or a Git revert has a small blast radius.
+* Use categories so *Violations* and the dashboard group the same way the team talks about the work.
+* Use severity for the queue order. A low-severity policy still matches.
+* Attach notifiers from *Integrations* after the preview is clean. Bulk notifier changes belong on policies that have already been tested.
+* Use *Exception Configuration* for an accepted violation with an owner and an expiry. Disabling the policy accepts every future violation.
+* On *Filters*, skip init containers only when you have decided that noise is acceptable. That filter is per policy. It is how an upgrade that starts evaluating init containers is brought back under control.
+* Turn on enforcement in Git, in a lab Central or a lab namespace first. *Inform and enforce* on deploy needs the admission controller set to enforce. *Inform and enforce* on runtime deletes pods.
+* *Collections* in this console is deprecated. Scope, categories, and custom resources are the scaling tools.
+
+== What you can do now
+
+* Choose a lifecycle from the criteria you need and the enforcement you are willing to accept
+* Walk the wizard through scope and *Inform*, and read a preview before anything is saved
+* Attach ATT&CK where the criterion is adversary behavior, and leave it empty on an ownership or hygiene rule
+* Tell a system policy, a locally managed policy, and an externally managed policy apart, and edit the one that is the source of truth
+* Store a keeper as a `SecurityPolicy` in the Central namespace, test it with a bad and a good workload, and grow the catalog by scope and category instead of by copies
+
+== Troubleshooting
+
+*The custom resource applied and the portal has no new row.*
+The object is in the wrong namespace. It has to sit next to Central. Re-apply with `-n rhacs-operator` or `-n stackrox`.
+
+*`Required Annotation` is rejected on apply.*
+The message lists the field names this Central accepts. Use that string in `fieldName`. The value form is `key=value`.
+
+*The violation lists workloads outside `301-09-policy`.*
+`scope` is missing or was edited in the portal and then overwritten. Fix `scope` in the custom resource and apply it again. Disable the policy until that apply lands if the match is already broad.
+
+*A portal change disappeared.*
+Origin is *Externally managed*. Change the custom resource and apply it. The portal is a view.
+
+*System policy fields are read only.*
+Clone to experiment. Remember the system policy still runs. Delete the experiment when you are done, or move the keeper to a custom resource and remove the local clone so you do not keep two copies.
+
+*deployment check failed and your policy is Inform.*
+Another enforced policy matched the manifest. The failing name is in the `roxctl` output.
+
+== Debrief
+
+You can build a policy when you can say four things: which lifecycle evaluates it, which criterion matches, which scope contains it, and which origin owns the edit. ATT&CK sits on top of that as a reading aid. Enforcement sits after a preview and a paired workload, and for a keeper it is a line in Git.
+
+Policy reference: link:https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_security_for_kubernetes/4.9/html/operating/custom-security-policies[Creating and modifying security policies^].
+
+== Cleanup
+
+Deletes namespace `301-09-policy` and the `SecurityPolicy` `301-09-require-owner-annotation` in the Central namespace. System policies are left as they are.
+
+:lab-cleanup-module: 301-09
+include::partial$lab-cleanup.adoc[]

@@ -1,0 +1,109 @@
+= 3. Forensic investigation
+:toc:
+:toclevels: 1
+:icons: font
+
+xref:index.adoc[← Security response overview]
+
+**Duration:** ~20 minutes
+
+== Overview
+
+Egress from `payment-gateway` is quiet. Morgan still cannot see what was running inside the container. A restart would discard that state. Sarah takes a CRIU checkpoint: a point-in-time copy of the container's processes, memory, and open files, while the pod keeps running.
+
+image::fsi-security/sarah-infosec.png[Reviewing the checkpoint,link=self, window=blank, width=100%]
+
+Container checkpointing is generally available in OpenShift 4.17 and later. `checkpointctl` reads the archive afterward. Background: link:https://criu.org[CRIU^] and the link:https://access.redhat.com/solutions/7008477[OpenShift checkpoint solution^].
+
+== Why it matters
+
+Disk snapshots do not show a process that only lives in memory. A forensic checkpoint freezes that runtime state into files you can inspect on the bastion, without deleting the pod or tipping off a loop that would notice a restart.
+
+== Your mission
+
+Checkpoint the `httpd` container on `payment-gateway` and find `exfil.sh` in the process tree.
+
+The kubelet checkpoint API is what records the container. You call it through the API server proxy, with your OpenShift token, then copy the archive off the node.
+
+[source,bash,subs="+macros,+attributes",role=execute]
+----
+NODE_NAME=$(oc get pods -l app=payment-gateway -n payment-gateway-{workshop_user_suffix} -o jsonpath='{.items[0].spec.nodeName}')
+POD_NAME=$(oc get pods -l app=payment-gateway -n payment-gateway-{workshop_user_suffix} -o jsonpath='{.items[0].metadata.name}')
+CURRENT_NS=payment-gateway-{workshop_user_suffix}
+
+echo "==> Triggering CRIU checkpoint on node: $NODE_NAME pod: $POD_NAME"
+
+API_RESPONSE=$(curl --silent --insecure \
+  --header "Authorization: Bearer $(oc whoami --show-token)" \
+  --request POST "$(oc whoami --show-server)/api/v1/nodes/${NODE_NAME}/proxy/checkpoint/${CURRENT_NS}/${POD_NAME}/httpd")
+
+TARBALL_PATH=$(echo "$API_RESPONSE" | jq -r '.items[0] // empty')
+
+if [ -z "$TARBALL_PATH" ] || [ "$TARBALL_PATH" = "null" ]; then
+  echo "[!] Checkpoint failed. API response was:"
+  echo "$API_RESPONSE"
+  exit 1
+fi
+
+CHECKPOINT_FILE=${TARBALL_PATH##*/}
+echo "==> Checkpoint created: $CHECKPOINT_FILE"
+
+oc debug node/"$NODE_NAME" --to-namespace="$CURRENT_NS" -- \
+  chroot /host /bin/sh -c "cat $TARBALL_PATH" > "/tmp/$CHECKPOINT_FILE"
+
+ls -lah "/tmp/$CHECKPOINT_FILE"
+----
+
+image::fsi-security/criu-checkpoint.png[CRIU checkpoint archive,link=self, window=blank, width=100%]
+
+=== Verify
+
+The archive is a non-empty file under `/tmp` whose name starts with `checkpoint-payment-gateway_`.
+
+== Read the process tree
+
+Install `checkpointctl` on the bastion and inspect the archive. `--ps-tree-env` prints the process tree and the environment of those processes.
+
+[source,bash,subs="+macros,+attributes",role=execute]
+----
+curl --silent --fail --location \
+  'https://raw.githubusercontent.com/jmhbnz/checkpointctl/main/bin/checkpointctl' \
+  --output /tmp/checkpointctl
+chmod +x /tmp/checkpointctl
+
+/tmp/checkpointctl inspect --ps-tree-env /tmp/checkpoint-payment-gateway_payment-gateway*
+----
+
+The tree should include `httpd` and a process named `exfil.sh`. An example shape:
+
+[source,text]
+----
+└── Process tree
+    └── [1]  httpd
+        ├── [48]  httpd
+        └── [235]  exfil.sh
+            └── [283]  sleep
+----
+
+That script is the process Morgan could not see from the network graph. Memory analysis beyond the process tree belongs with the information security tools Morgan's team already uses. From the platform side, the skill is taking the checkpoint and naming what was running.
+
+Other `checkpointctl inspect` flags are listed by:
+
+[source,bash,role=execute]
+----
+/tmp/checkpointctl inspect --help
+----
+
+== Further reading
+
+* link:https://criu.org[CRIU^], for how a Linux process is frozen and written to an image set
+* link:https://volatilityfoundation.org[Volatility Framework^], for memory forensics after you have a dump
+* link:https://www.cncf.io/training/certification/cks/[CNCF Kubernetes Security Specialist^], which covers runtime security and live response
+
+== What you learned
+
+* A forensic checkpoint keeps volatile state without deleting the pod.
+* The process tree is enough to name what was running.
+* `exfil.sh` was still in the container after egress was denied.
+
+Next: xref:sr-04-harden-workload.adoc[4. Harden the workload].

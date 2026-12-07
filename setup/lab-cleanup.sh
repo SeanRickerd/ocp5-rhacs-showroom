@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Reset transient lab resources after each module.
 # Usage: bash setup/lab-cleanup.sh --module 101-01
+#        bash setup/lab-cleanup.sh --module 101-01 --reset
+#
+# --reset is for a grader that needs a clean start. It waits until deleted
+# projects are gone and does not write a completion marker.
 #
 # Do not source ~/.bashrc here: on lab bastions it often calls `exit` for
 # non-interactive shells and aborts this script with no output.
@@ -15,15 +19,22 @@ PROGRESS_FILE="${PROGRESS_DIR}/progress"
 
 usage() {
   cat <<'EOF'
-Usage: lab-cleanup.sh --module MODULE
+Usage: lab-cleanup.sh --module MODULE [--reset]
 
 MODULE examples: acs-00, 101-01, 201-06, 301-08, tssc-01, virt-00
+
+--reset  Wait for deleted projects to disappear, and do not record completion.
 EOF
 }
+
+NO_PROGRESS=false
+WAIT_FOR_DELETE=false
+WAIT_NAMESPACES=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --module) MODULE=$2; shift 2 ;;
+    --reset) NO_PROGRESS=true; WAIT_FOR_DELETE=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage; exit 1 ;;
   esac
@@ -51,11 +62,28 @@ record_completion() {
   printf 'Module %s done\n' "${MODULE}" >> "${PROGRESS_FILE}"
 }
 
+wait_for_projects() {
+  [[ "${WAIT_FOR_DELETE}" == true ]] || return 0
+  local ns deadline
+  for ns in "$@"; do
+    deadline=$((SECONDS + 300))
+    while oc get project "${ns}" >/dev/null 2>&1; do
+      if (( SECONDS >= deadline )); then
+        echo "Timed out waiting for project ${ns} to finish deleting." >&2
+        exit 1
+      fi
+      echo "Waiting for project ${ns} to finish deleting..."
+      sleep 5
+    done
+  done
+}
+
 delete_projects() {
   local deleted_any=false
   local ns current
   current="$(oc project -q 2>/dev/null || true)"
   for ns in "$@"; do
+    WAIT_NAMESPACES+=("${ns}")
     # Leave the namespace before deleting it so the next module is not stuck
     # in a Terminating project (same failure mode as a mid-lab oc delete).
     if [[ -n "${current}" && "${current}" == "${ns}" ]]; then
@@ -63,7 +91,11 @@ delete_projects() {
       current="default"
     fi
     if oc get project "${ns}" >/dev/null 2>&1; then
-      oc delete project "${ns}" --wait=false
+      if [[ "${WAIT_FOR_DELETE}" == true ]]; then
+        oc delete project "${ns}" --wait=false >/dev/null 2>&1 || true
+      else
+        oc delete project "${ns}" --wait=false
+      fi
       echo "Namespace deleted: ${ns}"
       deleted_any=true
     fi
@@ -224,10 +256,12 @@ case "${MODULE}" in
     rm -f /tmp/lab-201-03.txt /tmp/lab-scratch-* 2>/dev/null || true
     ;;
   201-04)
+    oc delete scc pipeline-buildah --ignore-not-found >/dev/null 2>&1 || true
     delete_projects 201-04-s-pipeline
     ;;
   201-05)
     bash "${SCRIPT_DIR}/vault-lab/cleanup-vault-lab.sh"
+    WAIT_NAMESPACES+=(vault external-secrets)
     rm -f /tmp/lab-201-05.txt /tmp/lab-scratch-* 2>/dev/null || true
     ;;
   201-06)
@@ -244,6 +278,7 @@ case "${MODULE}" in
     if [[ -x "${SCRIPT_DIR}/splunk-lab/clean.sh" ]]; then
       bash "${SCRIPT_DIR}/splunk-lab/clean.sh" || echo "WARNING: Splunk cleanup returned non-zero."
     fi
+    WAIT_NAMESPACES+=(splunk)
     ;;
   201-08)
     oc delete clusterissuer selfsigned-issuer --ignore-not-found >/dev/null 2>&1 || true
@@ -263,6 +298,7 @@ case "${MODULE}" in
     oc delete k8sdigestonly digest-only --ignore-not-found >/dev/null 2>&1 || true
     oc delete constrainttemplate k8snonrootuid k8snetpolrequired k8sdigestonly --ignore-not-found >/dev/null 2>&1 || true
     echo "Removed 201-10 RHACM DoD baseline (and leftover Gatekeeper objects if present)."
+    WAIT_NAMESPACES+=(dod-workloads)
     delete_projects 201-10-a-govern
     ;;
   201-11)
@@ -273,6 +309,7 @@ case "${MODULE}" in
     if [[ -x "${SCRIPT_DIR}/acm-lab/cleanup-stride-acm.sh" ]]; then
       bash "${SCRIPT_DIR}/acm-lab/cleanup-stride-acm.sh" || echo "WARNING: STRIDE ACM cleanup returned non-zero."
     fi
+    WAIT_NAMESPACES+=(stride-workloads)
     ;;
   301-02)
     delete_projects 301-02-python
@@ -281,6 +318,7 @@ case "${MODULE}" in
     if [[ -x "${SCRIPT_DIR}/anp-lab/cleanup-anp-lab.sh" ]]; then
       bash "${SCRIPT_DIR}/anp-lab/cleanup-anp-lab.sh" || echo "WARNING: ANP cleanup returned non-zero."
     fi
+    WAIT_NAMESPACES+=(301-03-tenant-a 301-03-tenant-b)
     ;;
   301-04)
     delete_projects 301-04-runtime
@@ -298,16 +336,40 @@ case "${MODULE}" in
   301-07)
     echo "No cluster objects created by this module."
     ;;
+  301-09)
+    if oc get crd securitypolicies.config.stackrox.io >/dev/null 2>&1; then
+      if oc get ns rhacs-operator >/dev/null 2>&1; then
+        oc delete securitypolicy.config.stackrox.io 301-09-require-owner-annotation -n rhacs-operator --ignore-not-found
+      fi
+      if oc get ns stackrox >/dev/null 2>&1; then
+        oc delete securitypolicy.config.stackrox.io 301-09-require-owner-annotation -n stackrox --ignore-not-found
+      fi
+    fi
+    delete_projects 301-09-policy
+    rm -f /tmp/301-09-owner-missing.yaml 2>/dev/null || true
+    ;;
   301-08)
     bash "${SCRIPT_DIR}/ztwim-lab/configure-ztwim-postgresql-lab.sh" cleanup
+    WAIT_NAMESPACES+=(postgresql-spiffe postgresql-spiffe-client)
     rm -f /tmp/lab-301-08.txt /tmp/lab-scratch-* 2>/dev/null || true
     ;;
   tssc-00|tssc-0[1-9]|tssc-1[0-8]|module-0[1-9]|module-1[0-8])
     rm -f "/tmp/lab-${MODULE}.txt" /tmp/lab-scratch-* 2>/dev/null || true
     echo "Removed temporary lab files for module ${MODULE}."
     ;;
-  virt-00|virt-01|virt-02|virt-03|virt-04|virt-05|virt-06)
-    echo "Virtualization pathway is cumulative. No cluster objects deleted (HCO, rhel-webserver, NADs stay)."
+  virt-00|virt-01|virt-02|virt-03|virt-04|virt-05)
+    echo "Virtualization pathway is cumulative. No cluster objects deleted (HCO and rhel9-vm stay)."
+    ;;
+  virt-06)
+    if oc get crd multi-networkpolicies.k8s.cni.cncf.io >/dev/null 2>&1; then
+      oc delete multi-networkpolicy allow-same-vlan -n rhacs-virt --ignore-not-found=true
+    fi
+    oc delete network-attachment-definitions.k8s.cni.cncf.io vlan-100 -n rhacs-virt --ignore-not-found=true
+    if [[ "$(oc get network.operator.openshift.io cluster -o jsonpath='{.spec.useMultiNetworkPolicy}' 2>/dev/null || true)" == "true" ]]; then
+      oc patch network.operator.openshift.io cluster --type=merge --patch '{"spec":{"useMultiNetworkPolicy":false}}'
+      echo "Turned useMultiNetworkPolicy back off."
+    fi
+    echo "Removed the virt-06 VLAN example (rhacs-virt/vlan-100 and allow-same-vlan). rhel9-vm and the original networks stay."
     ;;
   virt-07)
     echo "Virtualization pathway complete. Cluster objects were left in place on purpose."
@@ -318,6 +380,12 @@ case "${MODULE}" in
     ;;
 esac
 
-record_completion
+if [[ ${#WAIT_NAMESPACES[@]} -gt 0 ]]; then
+  wait_for_projects "${WAIT_NAMESPACES[@]}"
+fi
+
+if [[ "${NO_PROGRESS}" == false ]]; then
+  record_completion
+fi
 echo "Operation successful."
 echo "==> Module ${MODULE} cleanup complete."

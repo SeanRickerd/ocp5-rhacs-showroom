@@ -1,5 +1,6 @@
 = Network and Runtime Security
 :toc:
+:toclevels: 1
 :sectnums:
 :icons: font
 
@@ -61,7 +62,7 @@ Package managers like apt, apk, and yum/dnf belong on hosts, not in running cont
 
 . Click the *Actions* button, then click *CLONE policy*. Then give it the name "Alpine Linux Package Manager Execution - Runtime":
 
-[source,bash,subs="+macros,+attributes",role=execute]
+[source,text]
 ----
 Alpine Linux Package Manager Execution - Runtime
 ----
@@ -150,11 +151,11 @@ oc get --all-namespaces networkpolicies -o json | jq '[.items[] | select((.metad
 
 
 *Sample output*
-[source,bash,subs="+macros,+attributes",role=execute]
+[source,text]
 ----
 [
  "medical",
- "stackrox",
+ "rhacs-operator",
  "vault"
 ]
 ----
@@ -237,7 +238,7 @@ cat $TUTORIAL_HOME/kubernetes-manifests/medical-application/backend/everything.y
 ----
 
 *Sample output*
-[source,bash,subs="+macros,+attributes",role=execute]
+[source,text]
 ----
 # Deployment named "varnish"
 # Listens on :8080
@@ -329,13 +330,13 @@ INFO:   in file: /home/lab-user/demo-apps/kubernetes-manifests/medical-applicati
 backend/varnish[Deployment] => backend/api-server[Deployment] : TCP 9001
 ----
 
-[source,bash,subs="+macros,+attributes",role=execute]
+*Sample output*
+[source,text]
 ----
-[lab-user@bastion ~]$ oc get --all-namespaces networkpolicies -o json | jq '[.items[] | select((.metadata.namespace | startswith("openshift") | not) and (.metadata.namespace | startswith("kube-") | not) and .metadata.namespace != "default") | .metadata.namespace] | unique'
 [
  "backend",
  "medical",
- "stackrox",
+ "rhacs-operator",
  "vault"
 ]
 ----
@@ -350,7 +351,7 @@ What is the CIS compliance standard percentage now?
 
 *LAST ONE*
 
-run the following commands to create a publically available applications. You task is to use the network graph and find the external IP address of the redhat.com loadbalancer.
+run the following commands to create a publicly available applications. You task is to use the network graph and find the external IP address of the redhat.com loadbalancer.
 
 ----
 git clone https://github.com/shaneboulden/tailspin-argocd-cd.git netcoreapp
@@ -377,13 +378,16 @@ Cut the egress now—but don't restart the pod. We still need the in-memory evid
 
 include::partial$security-exercise-task-intro.adoc[]
 
-.Step 1 — Switch to your payment gateway namespace
+.Switch to project payment-gateway-{workshop_user_suffix}
 [%collapsible]
 ====
-include::partial$payment-gateway-namespace.adoc[]
+[source,sh,subs="attributes",role=execute]
+----
+oc project payment-gateway-{workshop_user_suffix}
+----
 ====
 
-.Step 2 — Review external connections in Network Graph
+.In Network Graph, filter namespace payment-gateway-{workshop_user_suffix} and deployment payment-gateway, then open External Entities and confirm the C2 IP
 [%collapsible]
 ====
 . In RHACS, open *Network Graph*.
@@ -393,11 +397,9 @@ include::partial$payment-gateway-namespace.adoc[]
 image::fsi-security/rhacs-externalip.png[External connections in RHACS,link=self, window=blank, width=100%]
 ====
 
-.Step 3 — Apply deny-all egress NetworkPolicy
+.Apply NetworkPolicy payment-gateway-deny-egress in namespace payment-gateway-{workshop_user_suffix}, podSelector app=payment-gateway, policyTypes Egress, and an empty egress list
 [%collapsible]
 ====
-Apply a deny-all egress NetworkPolicy (break-glass during active incident):
-
 [source,yaml]
 ----
 apiVersion: networking.k8s.io/v1
@@ -413,8 +415,6 @@ spec:
     - Egress
   egress: []
 ----
-
-Apply via the OpenShift console *Import YAML* or:
 
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
@@ -435,7 +435,7 @@ EOF
 ----
 ====
 
-.Step 4 — Confirm egress is blocked
+.In Network Graph, confirm egress from deployment payment-gateway is blocked and the pod keeps running
 [%collapsible]
 ====
 image::fsi-security/apply-networkpolicy.png[Apply network policy,link=self, window=blank, width=100%]
