@@ -112,10 +112,17 @@ TIP: Four ANP objects. `BaselineAdminNetworkPolicy/default` is unchanged if it e
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc exec -n 301-03-tenant-a deploy/app -- python3 -c "import urllib.request; urllib.request.urlopen('http://app.301-03-tenant-b.svc:8080/', timeout=8)"
+oc exec -n 301-03-tenant-a deploy/app -- python3 -c "
+try:
+    import urllib.request
+    urllib.request.urlopen('http://app.301-03-tenant-b.svc:8080/', timeout=8)
+    print('FAIL: Connection should have been blocked by ANP')
+except Exception as e:
+    print(f'PASS: Connection blocked by ANP ({type(e).__name__})')
+"
 ----
 
-TIP: Timeout or URLError. Cross-tenant ingress is denied. In-namespace DNS still works because of `stride-allow-dns`.
+TIP: Output shows `PASS: Connection blocked by ANP (URLError)`. Cross-tenant ingress is denied. In-namespace DNS still works because of `stride-allow-dns`.
 ====
 
 .Prove a tenant cannot delete the ANP
@@ -153,11 +160,25 @@ spec:
   - from:
     - podSelector: {}
 EOF
-oc exec -n 301-03-tenant-a deploy/app -- python3 -c "import urllib.request; print(urllib.request.urlopen('http://app.301-03-tenant-a.svc:8080/', timeout=8).status)"
-oc exec -n 301-03-tenant-a deploy/app -- python3 -c "import urllib.request; urllib.request.urlopen('http://app.301-03-tenant-b.svc:8080/', timeout=8)"
+oc exec -n 301-03-tenant-a deploy/app -- python3 -c "
+try:
+    import urllib.request
+    status = urllib.request.urlopen('http://app.301-03-tenant-a.svc:8080/', timeout=8).status
+    print(f'Same-namespace: {status}')
+except Exception as e:
+    print(f'FAIL: Same-namespace blocked ({type(e).__name__})')
+"
+oc exec -n 301-03-tenant-a deploy/app -- python3 -c "
+try:
+    import urllib.request
+    urllib.request.urlopen('http://app.301-03-tenant-b.svc:8080/', timeout=8)
+    print('FAIL: Cross-tenant should be blocked')
+except Exception as e:
+    print(f'PASS: Cross-tenant blocked ({type(e).__name__})')
+"
 ----
 
-TIP: Same-namespace `200`. Cross-tenant still fails. Tenant NP did not override ANP.
+TIP: Same-namespace shows `200`. Cross-tenant shows `PASS: Cross-tenant blocked (URLError)`. Tenant NP did not override ANP.
 ====
 
 == Debrief
