@@ -19,14 +19,15 @@ include::partial$_attributes.adoc[]
 
 The bastion setup script signs in to Quay and sets *frontend* and *python-alpine-golden* to public (`POST /api/v1/repository/<namespace>/<name>/changevisibility` with `"visibility": "public"`). The patient-portal deployment pulls *frontend*. Later labs import *python-alpine-golden*.
 
-Confirm both repositories are public before you continue. Each line should end in `public`.
+Confirm both repositories are public before you continue. Each line should end in `public`. A 401 is a failure: Quay only returns that metadata to anonymous clients when public access is enabled. Open the *Quay* tab and sign in with Keycloak as `{quay_user}` to see the same repositories.
 
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
 for repo in frontend python-alpine-golden; do
-  vis=$(curl -sk "https://{quay_url}/api/v1/repository/{quay_user}/${repo}" \
-    | python3 -c 'import json,sys; print("public" if json.load(sys.stdin).get("is_public") else "private")')
+  body=$(curl -skf "https://{quay_url}/api/v1/repository/{quay_user}/${repo}") || exit 1
+  vis=$(printf '%s\n' "$body" | python3 -c 'import json,sys; print("public" if json.load(sys.stdin).get("is_public") else "private")')
   echo "{quay_user}/${repo} ${vis}"
+  [ "$vis" = public ]
 done
 ----
 

@@ -75,6 +75,18 @@ Before you start a path, confirm you can open each Showroom tab and sign in. The
 |Password| {acs_portal_password}
 |===
 
+=== Quay
+
+. Open the *Quay* tab (or go to `{quay_console_url}[{quay_console_url}^]`).
+. Choose *Keycloak* and sign in as `{quay_admin_username}`. The same username and password work in the local form on that page.
+
+[cols="1,1"]
+|===
+|Console URL| {quay_console_url}[{quay_console_url}^]
+|Username| {quay_admin_username}
+|Password| {quay_admin_password}
+|===
+
 === OpenShift GitOps (Argo CD)
 
 . Open the *OpenShift GitOps* tab (or go to `{openshift_gitops_url}[{openshift_gitops_url}^]`).
