@@ -4,8 +4,9 @@
 # by OpenShift GitOps. Lightspeed already uses the platform model.
 # This script registers the ACS MCP server with Lightspeed when that
 # server is present, reads Quay and RHACS credentials into the shell,
-# creates a Quay account token (QUAY_TOKEN), and installs TSSC CLIs
-# (cosign, oc-mirror, ec, and mvn).
+# creates a Quay account token (QUAY_TOKEN), makes the frontend and
+# python-alpine-golden repositories public, and installs TSSC CLIs
+# (cosign, oc-mirror, ec, mvn, and podman).
 # Cluster-wide RHACS/Compliance/demo-app deploy is owned by OpenShift GitOps
 # (roadshow-prereqs + roadshow-demo-apps). The Lightwell Java vulnerable
 # release is the Argo CD Application lightwell-java. This script waits for
@@ -23,10 +24,10 @@
 #   bash setup/lab-environment.sh
 #
 # Quay admin credentials are read from the quay-admin-password secret.
-# Setup also creates a Quay account token and saves it as QUAY_TOKEN.
+# Setup also creates a Quay account token and saves it as QUAY_TOKEN, then
+# makes frontend and python-alpine-golden public so patient-portal can pull.
 # Optional --quay-user / --quay-password are ignored; GitOps owns that account.
 #
-# After making the frontend repository public in Quay UI:
 #   bash setup/lab-environment.sh --deploy-skupper-only
 set -euo pipefail
 
@@ -111,7 +112,7 @@ Usage: lab-environment.sh [options]
 Options:
   --quay-user USER          Ignored. Quay admin comes from the GitOps secret
   --quay-password PASS      Ignored. Quay admin comes from the GitOps secret
-  --deploy-skupper-only     Deploy patient-portal after frontend repo is public in Quay
+  --deploy-skupper-only     Publish the frontend repo, then deploy patient-portal
   --install-tssc-clis-only  Install cosign, oc-mirror, and ec into ~/.local/bin,
                             install the maven RPM, then exit
   --skip-demo-apps          Skip cloning the demo-apps repository
@@ -158,9 +159,8 @@ deploy_skupper() {
   fi
   persist_var APP_HOME "${WORK_DIR}/skupper-app"
 
-  if [[ -z "${QUAY_URL:-}" || -z "${QUAY_USER:-}" ]]; then
-    load_roadshow_env
-  fi
+  load_quay_env
+  publish_quay_repositories
 
   sed -i "s|quay.io/mfoster/patient-portal-frontend:1.0|${QUAY_URL}/${QUAY_USER}/frontend:0.1|g" \
     "${APP_HOME}/skupper-demo/frontend.yml"
@@ -371,13 +371,11 @@ ensure_tssc_clis() {
 }
 
 do_tssc_clis() {
+  # ensure_podman is defined later in this file. This runs only from the
+  # main setup path, after that function has been parsed.
+  ensure_podman || return 1
   ensure_tssc_clis
 }
-
-if [[ "${DEPLOY_SKUPPER_ONLY}" == true ]]; then
-  deploy_skupper
-  exit 0
-fi
 
 if [[ "${INSTALL_TSSC_CLIS_ONLY}" == true ]]; then
   ensure_tssc_clis
@@ -390,7 +388,7 @@ load_roadshow_env
 
 # Count top-level lab steps.
 TOTAL=0
-TOTAL=$((TOTAL + 10)) # admin + lightwell java + user-defined network + ACS MCP + quay env + tssc clis + CLI vars + verify API + shell completion + ACS VM
+TOTAL=$((TOTAL + 11)) # admin + lightwell java + user-defined network + ACS VM + ACS MCP + quay env + publish quay repos + tssc clis + CLI vars + verify API + shell completion
 [[ "${SKIP_RHACS_CONFIGURE}" != true ]] && TOTAL=$((TOTAL + 1))
 [[ "${SKIP_DEMO_APPS}" != true ]] && TOTAL=$((TOTAL + 1)) # clone
 [[ "${SKIP_DEMO_APPS}" != true && "${SKIP_DEMO_APPLY}" != true ]] && TOTAL=$((TOTAL + 1)) # apply
@@ -562,6 +560,56 @@ print(value or "")
   persist_var QUAY_TOKEN "${token}"
   unset token
   echo "Quay account token saved"
+}
+
+# Patient-portal pulls frontend with no credentials. Later labs import
+# python-alpine-golden. GitOps pushes both private; this makes them public.
+publish_quay_repositories() {
+  local jar csrf code body repo
+  [[ -n "${QUAY_URL:-}" && -n "${QUAY_USER:-}" && -n "${QUAY_PASSWORD:-}" ]] || {
+    echo "Error: Quay credentials are unset; cannot publish repositories." >&2
+    return 1
+  }
+  jar="$(mktemp)"
+  csrf="$(quay_csrf_token "${jar}")" || {
+    rm -f "${jar}"
+    echo "Error: could not read a Quay CSRF token from https://${QUAY_URL}/csrf_token." >&2
+    return 1
+  }
+  code="$(curl -sk -c "${jar}" -b "${jar}" -o /tmp/quay-signin-visibility.json -w '%{http_code}' \
+    -X POST "https://${QUAY_URL}/api/v1/signin" \
+    -H 'Content-Type: application/json' \
+    -H 'X-Requested-With: XMLHttpRequest' \
+    -H "X-CSRF-Token: ${csrf}" \
+    -d "$(QUAY_USER="${QUAY_USER}" QUAY_PASSWORD="${QUAY_PASSWORD}" python3 -c 'import json,os; print(json.dumps({"username":os.environ["QUAY_USER"],"password":os.environ["QUAY_PASSWORD"]}))')")" || true
+  if [[ "${code}" != "200" ]]; then
+    rm -f "${jar}" /tmp/quay-signin-visibility.json
+    echo "Error: Quay sign-in returned HTTP ${code:-000}; cannot change repository visibility." >&2
+    return 1
+  fi
+  for repo in frontend python-alpine-golden; do
+    csrf="$(quay_csrf_token "${jar}")" || {
+      rm -f "${jar}" /tmp/quay-signin-visibility.json
+      echo "Error: could not refresh the Quay CSRF token." >&2
+      return 1
+    }
+    code="$(curl -sk -b "${jar}" -c "${jar}" -o /tmp/quay-visibility.json -w '%{http_code}' \
+      -X POST "https://${QUAY_URL}/api/v1/repository/${QUAY_USER}/${repo}/changevisibility" \
+      -H 'Content-Type: application/json' \
+      -H 'X-Requested-With: XMLHttpRequest' \
+      -H "X-CSRF-Token: ${csrf}" \
+      -d '{"visibility":"public"}')" || true
+    body="$(cat /tmp/quay-visibility.json 2>/dev/null || true)"
+    echo "== ${QUAY_USER}/${repo}"
+    echo "${body}"
+    if [[ "${code}" != "200" ]] || ! python3 -c 'import json; raise SystemExit(0 if json.load(open("/tmp/quay-visibility.json")).get("success") is True else 1)' 2>/dev/null; then
+      rm -f "${jar}" /tmp/quay-signin-visibility.json /tmp/quay-visibility.json
+      echo "Error: making ${QUAY_USER}/${repo} public returned HTTP ${code:-000}." >&2
+      return 1
+    fi
+  done
+  rm -f "${jar}" /tmp/quay-signin-visibility.json /tmp/quay-visibility.json
+  echo "Quay repositories frontend and python-alpine-golden are public"
 }
 
 do_verify_admin() {
@@ -1766,12 +1814,18 @@ do_acs_vm() {
   done
 }
 
+if [[ "${DEPLOY_SKUPPER_ONLY}" == true ]]; then
+  deploy_skupper
+  exit 0
+fi
+
 progress_run "Verify OpenShift access" do_verify_admin
 progress_run "Wait for Lightwell Java release" do_wait_lightwell_java
 progress_run "Deploy checkout and ledger networks" do_user_defined_network
 progress_run "Deploy rhel-webserver" do_acs_vm
 progress_run "Register ACS MCP with Lightspeed" lightspeed_ensure_acs_mcp
 progress_run "Read Quay credentials and account token" load_quay_env
+progress_run "Make Quay repositories public" publish_quay_repositories
 progress_run "Install TSSC CLIs (cosign, oc-mirror, ec, mvn)" do_tssc_clis
 
 # Kick off RHACS configure in the background so demo apps / Quay work can overlap.
@@ -1835,8 +1889,9 @@ load_roadshow_env
 
 progress_success_banner "Lab environment setup completed successfully" \
   "Quay credentials read from the cluster" \
+  "Quay repositories frontend and python-alpine-golden are public" \
   "RHACS CLI ready (ROX_CENTRAL_ADDRESS / ROX_API_TOKEN saved)" \
-  "TSSC CLIs on PATH (cosign, oc-mirror, ec in ~/.local/bin; mvn from the Maven RPM)" \
+  "TSSC CLIs on PATH (cosign, oc-mirror, ec in ~/.local/bin; mvn and podman from RPMs)" \
   "Shell completion for oc, kubectl, and roxctl (source ~/.bashrc or open a new terminal)" \
   "Env file: ${ROADSHOW_ENV_FILE}" \
   "Detailed log: ${LOG_FILE}"

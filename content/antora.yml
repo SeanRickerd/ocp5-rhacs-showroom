@@ -54,3 +54,5 @@ asciidoc:
     page-links:
     - url: https://redhat.com
       text: Red Hat
+    - url: https://github.com/rhpds/ocp5-rhacs-showroom/issues/new/choose
+      text: File an Issue

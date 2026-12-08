@@ -4,21 +4,19 @@ include::partial$_attributes.adoc[]
 
 This course offers hands-on experience with Kubernetes-native security on Red Hat^(R)^ OpenShift Container Platform—covering platform foundations, Advanced Cluster Security (RHACS), and Trusted Software Supply Chain (TSSC). Each module ends with a practical *task* so you apply what you learned before moving on.
 
-== How this Roadshow works
+== How this lab environment works
 
 * *This page is home* — Credentials and console links live here. Use the home button anytime you get lost.
 * *Navigate with the table of contents* — Modules are in the left table of contents, or use *Next* at the bottom of each page.
 * *Use consoles in Showroom, or open them in a new tab* — Keep this guide open. Prefer the console tabs on the right of the lab UI. To open a link in a new browser tab: on a Mac, *<cmd> click*; on Windows/Linux, *<ctrl> click* or right-click → "Open in new tab."
 * *Use the terminal tab for command line work* — Run `oc`, `roxctl`, and `podman` on the RHEL bastion. After setup, `oc` and `roxctl` tab-complete in a new terminal.
-* *Cluster setup and services are managed by GitOps* — RHACS, Quay, GitOps, Compliance Operator, and the vulnerable demo apps are already synced by Argo CD. Deleting resources by accident is no problem, as they will be recreated by GitOps.
-* *Start any track from this page.* The tracks are independent: 101, 201, 301, then RHACS, Lightwell Java, Lightwell TSSC, and Virtualization. When you finish a track, *Next* brings you back here.
 
 IMPORTANT: Make sure to run the setup script below! OpenShift Lightspeed is already configured with the platform model. The script saves your CLI credentials and installs the TSSC CLIs (`cosign`, `oc-mirror`, `ec`, and `mvn`).
 
 [[environment-setup]]
 == Environment setup
 
-The following script installs the TSSC CLIs (`cosign`, `oc-mirror`, `ec`, and `mvn`), reads Quay and RHACS credentials into your shell, and enables tab completion for `oc`, `kubectl`, and `roxctl`. OpenShift Lightspeed is already configured with the platform model. `source ~/.bashrc` loads that completion in this terminal.
+The following script installs the CLI tools (`cosign`, `oc-mirror`, `ec`, and `mvn`), reads Quay and RHACS credentials into your shell, and enables tab completion for `oc`, `kubectl`, and `roxctl`.
 
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
@@ -51,9 +49,7 @@ TIP: Feel free to sign into the consoles while the lab environment script runs i
 
 == All lab components
 
-Before you start a path, confirm you can open each Showroom tab (right side of the lab UI) and sign in. You can use these credentials anytime you return to this homepage.
-
-TIP: You can sign into all consoles once with SSO. Certain consoles require a second login, such as the Red Hat Developer Hub and the Red Hat Trusted Profile Analyzer.
+Before you start a path, confirm you can open each Showroom tab and sign in. The homepage contains the credentials for all consoles.
 
 === Red Hat^(R)^ OpenShift Container Platform (OCP)
 
@@ -131,7 +127,7 @@ Workshop Keycloak admin console. Product sign-in uses the same Keycloak page as 
 === Red Hat Developer Hub
 
 . Open the *Developer Hub* tab (or go to `{rhdh_url}[{rhdh_url}^]`).
-. Sign in with Keycloak as `{openshift_cluster_admin_username}`.
+. Sign in with Keycloak as 'guest'.
 
 [cols="1,1"]
 |===
