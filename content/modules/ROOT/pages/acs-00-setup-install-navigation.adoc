@@ -9,152 +9,46 @@ include::partial$_attributes.adoc[]
 == Module Goals
 
 * Access the OpenShift, RHACS, and Quay consoles used throughout the roadshow
-* Run the bastion setup script for RHACS CLI access and workshop images (cluster apps are already in GitOps)
-* Deploy the patient-portal application
+* Deploy the patient-portal application via Quay
 * Complete the Trusted Image Pulls from Quay security exercise
 * Navigate the RHACS dashboard, search, and Platform Configuration
-
-== Accessing the Workshop Components
-
-=== Access the Red Hat^(R)^ Advanced Cluster Security (RHACS) User Interface
-
-Ensure that you have access to the RHACS user interface using the tab in the right side of the UI or go to {acs_route}.
-
-*Procedure*
-
-[start=1]
-. Log into the RHACS console using the RHACS tab to the right or go to `{acs_route}[{acs_route}^]`.
-
-image::01-rhacs-login.png[RHACS console,link=self, window=blank, width=100%]
-
-[start=2]
-. Enter the RHACS credentials:
-
-[cols="1,1"]
-|===
-| *RHACS Console Username:* | {acs_portal_username}
-| *RHACS Console Password:* | {acs_portal_password}
-|===
-
-image::01-rhacs-console-dashboard.png[RHACS console,link=self, window=blank, width=100%]
-
-== Red Hat Quay
-
-Red Hat Quay is an enterprise-quality registry for building, securing, and serving container images. GitOps already pushed the *frontend* and *python-alpine-golden* images. Those repositories are private until you change visibility. OpenShift can pull them without your Quay password only after both are public.
 
 [[navigating-the-registry]]
 === Make the repositories public
 
-*Procedure*
+The bastion setup script signs in to Quay and sets *frontend* and *python-alpine-golden* to public (`POST /api/v1/repository/<namespace>/<name>/changevisibility` with `"visibility": "public"`). The patient-portal deployment pulls *frontend*. Later labs import *python-alpine-golden*.
 
-. Sign in to the Quay API and set *frontend* and *python-alpine-golden* to public. The call is `POST /api/v1/repository/<namespace>/<name>/changevisibility` with `"visibility": "public"`.
+Confirm both repositories are public before you continue. Each line should end in `public`. A 401 is a failure: Quay only returns that metadata to anonymous clients when public access is enabled. Open the *Quay* tab and sign in with Keycloak as `{quay_user}` to see the same repositories.
 
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-cd ~/
-cookie=$(mktemp)
-quay="https://{quay_url}"
-
-csrf=$(curl -sk -c "$cookie" -b "$cookie" "${quay}/csrf_token" \
-  | python3 -c 'import json,sys; print(json.load(sys.stdin)["csrf_token"])')
-
-curl -sk -c "$cookie" -b "$cookie" -X POST \
-  -H "Content-Type: application/json" \
-  -H "X-Requested-With: XMLHttpRequest" \
-  -H "X-CSRF-Token: ${csrf}" \
-  -d "{\"username\":\"{quay_user}\",\"password\":\"$QUAY_PASSWORD\"}" \
-  "${quay}/api/v1/signin"
-echo
-
 for repo in frontend python-alpine-golden; do
-  csrf=$(curl -sk -c "$cookie" -b "$cookie" "${quay}/csrf_token" \
-    | python3 -c 'import json,sys; print(json.load(sys.stdin)["csrf_token"])')
-  echo "== {quay_user}/${repo}"
-  curl -sk -b "$cookie" -c "$cookie" -X POST \
-    -H "Content-Type: application/json" \
-    -H "X-Requested-With: XMLHttpRequest" \
-    -H "X-CSRF-Token: ${csrf}" \
-    -d '{"visibility":"public"}' \
-    "${quay}/api/v1/repository/{quay_user}/${repo}/changevisibility"
-  echo
+  body=$(curl -skf "https://{quay_url}/api/v1/repository/{quay_user}/${repo}") || exit 1
+  vis=$(printf '%s\n' "$body" | python3 -c 'import json,sys; print("public" if json.load(sys.stdin).get("is_public") else "private")')
+  echo "{quay_user}/${repo} ${vis}"
+  [ "$vis" = public ]
 done
-rm -f "$cookie"
 ----
 
 [.console-output]
 [source,bash,subs="+macros,+attributes"]
 ----
-{"success": true}
-== admin/frontend
-{"success": true}
-== admin/python-alpine-golden
-{"success": true}
+admin/frontend public
+admin/python-alpine-golden public
 ----
-
-IMPORTANT: The patient-portal deployment pulls *frontend*. Later labs import *python-alpine-golden*. Both responses must be `{"success": true}` before you continue.
 
 === Verify RHACS and Quay integration
 
-Central has no registry credentials for the workshop Quay route until you create an image integration. Lab setup already maps `$QUAY_URL` to the in-cluster router so Central can open that route. Scan first, create the integration, then scan the same image again.
+Central has no registry credentials into Quay until you create an image integration. Let's verify that the integration is working by scanning the `frontend:0.1` image again.
 
-*Procedure*
-
-. Scan `frontend:0.1` before Quay is integrated. A non-zero exit is expected. `GRPC_ENFORCE_ALPN_ENABLED=false` lets this `roxctl` talk to Central through the reencrypt route.
-
-[source,bash,subs="+macros,+attributes",role=execute]
-----
-roxctl --insecure-skip-tls-verify -e "$ROX_CENTRAL_ADDRESS:443" \
-  image scan --image="{quay_url}/{quay_user}/frontend:0.1" --force -o table
-----
-
-[.console-output]
-[source,bash,subs="+macros,+attributes"]
-----
-ERROR:  Scanning image failed: retrieving image scan result: could not scan image: "registry-quay-quay.apps.cluster-rhcms.dyn.redhatworkshops.io/admin/frontend:0.1": rpc error: code = Internal desc = image enrichment error: error getting metadata for image: registry-quay-quay.apps.cluster-rhcms.dyn.redhatworkshops.io/admin/frontend:0.1 error: no matching image registries found: please add an image integration for registry-quay-quay.apps.cluster-rhcms.dyn.redhatworkshops.io. Retrying after 3 seconds...
-----
-
-[start=2]
-. Register the workshop Quay route with `POST /v1/imageintegrations`. `jq` places the workshop Quay host, the Quay user, and `$QUAY_PASSWORD` in the body. `insecure` is true because the route certificate comes from the cluster ingress CA.
-
-[source,bash,subs="+macros,+attributes",role=execute]
-----
-curl -sk -H "Authorization: Bearer ${ROX_API_TOKEN}" \
-  "https://${ROX_CENTRAL_ADDRESS}/v1/imageintegrations" \
-| jq -r '.integrations[]? | select(.name=="workshop-quay") | .id' \
-| while read -r id; do
-    curl -sk -X DELETE -H "Authorization: Bearer ${ROX_API_TOKEN}" \
-      "https://${ROX_CENTRAL_ADDRESS}/v1/imageintegrations/${id}"
-    echo
-  done
-
-curl -sk -X POST \
-  -H "Authorization: Bearer ${ROX_API_TOKEN}" \
-  -H "Content-Type: application/json" \
-  "https://${ROX_CENTRAL_ADDRESS}/v1/imageintegrations" \
-  -d "$(jq -n \
-    --arg endpoint "{quay_url}" \
-    --arg user "{quay_user}" \
-    --arg pass "$QUAY_PASSWORD" \
-    '{name:"workshop-quay", type:"quay", categories:["REGISTRY"],
-      quay:{endpoint:$endpoint, insecure:true,
-            registryRobotCredentials:{username:$user, password:$pass}},
-      skipTestIntegration:true}')"
-echo
-----
-
-[.console-output]
-[source,bash,subs="+macros,+attributes"]
-----
-{"id":"94993e5b-8b0a-4e4e-82e3-66dbb7a32e3d","name":"workshop-quay","type":"quay","categories":["REGISTRY"],"quay":{"endpoint":"registry-quay-quay.apps.cluster-rhcms.dyn.redhatworkshops.io","insecure":true,"registryRobotCredentials":{"username":"admin","password":"******"}},"skipTestIntegration":true}
-----
-
-[start=3]
+[start=1]
 . Scan `frontend:0.1` again. The image registry is the same host stored on the integration.
 
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
+source "${HOME}/.acs-roadshow/env"
 roxctl --insecure-skip-tls-verify -e "$ROX_CENTRAL_ADDRESS:443" \
-  image scan --image="{quay_url}/{quay_user}/frontend:0.1" --force -o table > /tmp/acs-00-scan.txt
+  image scan --image="${QUAY_URL}/${QUAY_USER}/frontend:0.1" --force -o table > /tmp/acs-00-scan.txt
 head -25 /tmp/acs-00-scan.txt
 ----
 
@@ -241,52 +135,67 @@ We scanned `frontend:0.1` in Quay before go-live. Show me proof the patient-port
 
 include::partial$security-exercise-task-intro.adoc[]
 
-.Print the image of deploy frontend in namespace patient-portal. Expect {quay_url}/{quay_user}/frontend:0.1
+.Print the image of deploy frontend in namespace patient-portal. Expect $QUAY_URL/$QUAY_USER/frontend:0.1
 [%collapsible]
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
+source "${HOME}/.acs-roadshow/env"
 oc get deploy frontend -n patient-portal \
   -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
-echo "Expected: {quay_url}/{quay_user}/frontend:0.1"
+echo "Expected: ${QUAY_URL}/${QUAY_USER}/frontend:0.1"
 ----
 ====
 
-.Describe pods in namespace patient-portal with label app=frontend and grep Image, Pull, Pulling, Pulled, Failed, and Back-off. Expect Pulling and Pulled for frontend:0.1
+.Describe pods in namespace patient-portal with label app=frontend and grep Image, Failed, and Back-off. Expect an Image line for frontend:0.1 on every pod, and no Failed or Back-off
 [%collapsible]
 ====
+Kubernetes drops pull events after a short time. The `Image:` field remains. `Failed` or `Back-off` means the pull did not succeed.
+
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc describe pod -n patient-portal -l app=frontend | grep -E 'Image:|Pull|Pulling|Pulled|Failed|Back-off'
+oc describe pod -n patient-portal -l app=frontend | grep -E 'Image:|Failed|Back-off'
 ----
 
 [.console-output]
 [source,bash,subs="+macros,+attributes"]
 ----
-    Image:          quay-h2xfr.apps.cluster-h2xfr.h2xfr.sandbox2437.opentlc.com/quayadmin/frontend:0.1
-  Normal  Pulling    2m   kubelet  Pulling image "quay-h2xfr.apps.cluster-h2xfr.h2xfr.sandbox2437.opentlc.com/quayadmin/frontend:0.1"
-  Normal  Pulled     2m   kubelet  Successfully pulled image "quay-h2xfr.apps.cluster-h2xfr.h2xfr.sandbox2437.opentlc.com/quayadmin/frontend:0.1"
+    Image:          {quay_url}/{quay_user}/frontend:0.1
+    Image:          {quay_url}/{quay_user}/frontend:0.1
+    Image:          {quay_url}/{quay_user}/frontend:0.1
 ----
 ====
 
-.Compare the podman digest of {quay_url}/{quay_user}/frontend:0.1 with the imageID of pods labeled app=frontend in namespace patient-portal. Expect the same sha256 prefix
+.Pull $QUAY_URL/$QUAY_USER/frontend:0.1 with podman (tls-verify false) and compare its digest to the imageID of pods labeled app=frontend in namespace patient-portal. Expect the same sha256
+[%collapsible]
+====
+The bastion does not keep a local copy of the image. Pull it from Quay, then compare.
+
+[source,bash,subs="+macros,+attributes",role=execute]
+----
+source "${HOME}/.acs-roadshow/env"
+IMG="${QUAY_URL}/${QUAY_USER}/frontend:0.1"
+podman pull --tls-verify=false "$IMG"
+DIGEST=$(podman inspect --format '{{.Digest}}' "$IMG")
+echo "Quay digest: ${DIGEST}"
+if [ -z "${DIGEST}" ]; then
+  echo "Error: podman returned an empty digest for ${IMG}" >&2
+  exit 1
+fi
+oc get pod -n patient-portal -l app=frontend -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.containerStatuses[0].imageID}{"\n"}{end}' | tee /tmp/acs-00-imageids.txt
+grep -q "${DIGEST}" /tmp/acs-00-imageids.txt && echo "Match: pods are running ${DIGEST}"
+----
+====
+
+.Scan image $QUAY_URL/$QUAY_USER/frontend:0.1 with roxctl at $ROX_CENTRAL_ADDRESS:443, --insecure-skip-tls-verify, GRPC_ENFORCE_ALPN_ENABLED=false, output table, and show the first 15 lines
 [%collapsible]
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-podman inspect --format='Quay digest: {{.Digest}}' {quay_url}/{quay_user}/frontend:0.1
-oc get pod -n patient-portal -l app=frontend -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.containerStatuses[0].imageID}{"\n"}{end}'
-----
-====
-
-.Scan image {quay_url}/{quay_user}/frontend:0.1 with roxctl at $ROX_CENTRAL_ADDRESS:443, --insecure-skip-tls-verify, GRPC_ENFORCE_ALPN_ENABLED=false, output table, and show the first 15 lines
-[%collapsible]
-====
-[source,bash,subs="+macros,+attributes",role=execute]
-----
+source "${HOME}/.acs-roadshow/env"
 GRPC_ENFORCE_ALPN_ENABLED=false \
 roxctl --insecure-skip-tls-verify -e "$ROX_CENTRAL_ADDRESS:443" \
-  image scan --image={quay_url}/{quay_user}/frontend:0.1 --force -o table | head -15
+  image scan --image="${QUAY_URL}/${QUAY_USER}/frontend:0.1" --force -o table | head -15
 ----
 ====
 
@@ -296,7 +205,7 @@ image::00-quay-tags.png[Quay frontend repository tags,link=self, window=blank, w
 
 === What you learned
 
-* OpenShift records the full image reference and pull events on each pod—useful for supply-chain audits.
+* OpenShift keeps the full image reference on each pod after pull events expire.
 * Tag names alone are not enough; digest comparison proves the cluster runs the same bits you scanned in Quay.
 * Registry visibility (public vs private) and pull secrets directly affect whether workloads can start securely.
 * RHACS ties vulnerability data to the exact image URI your deployments pull from Quay.
@@ -410,7 +319,7 @@ The left-hand navigation menu provides access to each of the security use cases,
 
 - *Dashboard:* Summary view of your environment
 - *Network Graph:* Network flows, listening endpoints, and policy simulation — xref:acs-06-network-and-runtime.adoc[06 Network and Runtime Security]
-- *Violations:* Policy violation events and enforcement status — xref:acs-06-network-and-runtime.adoc[acs-06]
+- *Violations:* Policy violation events and enforcement status — xref:acs-06-network-and-runtime.adoc[06 Network and Runtime Security]
 - *Compliance:* CIS, PCI-DSS, and STIG coverage — xref:acs-04-compliance.adoc[04 Compliance]
 - *Vulnerability Management:* Workload, platform, and node CVE views — xref:acs-01-vulnerability-management.adoc[01 Vulnerability Management]
 - *Configuration Management:* Misconfiguration and standards reporting — xref:acs-02-policy-and-risk.adoc[02 Policy and Risk]
@@ -503,6 +412,8 @@ Other Platform Configuration areas include *Exception Configuration* and *Admini
 
 include::partial$acme-incident-context.adoc[]
 
+image::fsi-security/sarah-call.png[Incident call,link=self, window=blank, width=100%]
+
 === Scenario
 
 [quote, Morgan, Infosec]
@@ -520,7 +431,6 @@ include::partial$security-exercise-task-intro.adoc[]
 oc project payment-gateway-{workshop_user_suffix}
 ----
 
-image::fsi-security/sarah-call.png[Incident call,link=self, window=blank, width=100%]
 
 . Log in to the RHACS console at `{acs_route}[{acs_route}^]`.
 ====

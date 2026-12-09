@@ -114,6 +114,7 @@ Samepage
 schedstats
 seccomp
 secretstore
+securitypolicy
 selfsigned
 serviceaccount
 serviceaccounts

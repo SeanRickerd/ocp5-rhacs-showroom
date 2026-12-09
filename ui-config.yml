@@ -18,6 +18,8 @@ tabs:
     url: 'https://console-openshift-console.${DOMAIN}'
   - name: Red Hat Advanced Cluster Security
     url: 'https://central-reencrypt-stackrox.${DOMAIN}'
+  - name: Quay
+    url: 'https://registry-quay-quay.${DOMAIN}'
   - name: OpenShift GitOps
     url: 'https://openshift-gitops-server-openshift-gitops.${DOMAIN}'
   - name: SSO (Keycloak)
