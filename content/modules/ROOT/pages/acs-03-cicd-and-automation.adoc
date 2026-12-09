@@ -163,6 +163,7 @@ Review a simple OpenShift Pipelines (Tekton) workflow that scans images with rox
 
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
+oc apply -f $TUTORIAL_HOME/openshift-pipelines/namespace.yaml
 oc apply -f $TUTORIAL_HOME/openshift-pipelines/ --recursive
 ----
 

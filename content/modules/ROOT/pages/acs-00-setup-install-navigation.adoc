@@ -9,8 +9,7 @@ include::partial$_attributes.adoc[]
 == Module Goals
 
 * Access the OpenShift, RHACS, and Quay consoles used throughout the roadshow
-* Run the bastion setup script for RHACS CLI access and workshop images (cluster apps are already in GitOps)
-* Deploy the patient-portal application
+* Deploy the patient-portal application via Quay
 * Complete the Trusted Image Pulls from Quay security exercise
 * Navigate the RHACS dashboard, search, and Platform Configuration
 
@@ -40,25 +39,16 @@ admin/python-alpine-golden public
 
 === Verify RHACS and Quay integration
 
-Central has no registry credentials for the workshop Quay route until you create an image integration. Lab setup already maps `$QUAY_URL` to the in-cluster router so Central can open that route. Scan first, create the integration, then scan the same image again.
+Central has no registry credentials into Quay until you create an image integration. Let's verify that the integration is working by scanning the `frontend:0.1` image again.
 
-*Procedure*
-
-
-
-[.console-output]
-[source,bash,subs="+macros,+attributes"]
-----
-{"id":"94993e5b-8b0a-4e4e-82e3-66dbb7a32e3d","name":"workshop-quay","type":"quay","categories":["REGISTRY"],"quay":{"endpoint":"registry-quay-quay.apps.cluster-rhcms.dyn.redhatworkshops.io","insecure":true,"registryRobotCredentials":{"username":"admin","password":"******"}},"skipTestIntegration":true}
-----
-
-[start=3]
+[start=1]
 . Scan `frontend:0.1` again. The image registry is the same host stored on the integration.
 
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
+source "${HOME}/.acs-roadshow/env"
 roxctl --insecure-skip-tls-verify -e "$ROX_CENTRAL_ADDRESS:443" \
-  image scan --image="{quay_url}/{quay_user}/frontend:0.1" --force -o table > /tmp/acs-00-scan.txt
+  image scan --image="${QUAY_URL}/${QUAY_USER}/frontend:0.1" --force -o table > /tmp/acs-00-scan.txt
 head -25 /tmp/acs-00-scan.txt
 ----
 
@@ -145,52 +135,67 @@ We scanned `frontend:0.1` in Quay before go-live. Show me proof the patient-port
 
 include::partial$security-exercise-task-intro.adoc[]
 
-.Print the image of deploy frontend in namespace patient-portal. Expect {quay_url}/{quay_user}/frontend:0.1
+.Print the image of deploy frontend in namespace patient-portal. Expect $QUAY_URL/$QUAY_USER/frontend:0.1
 [%collapsible]
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
+source "${HOME}/.acs-roadshow/env"
 oc get deploy frontend -n patient-portal \
   -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
-echo "Expected: {quay_url}/{quay_user}/frontend:0.1"
+echo "Expected: ${QUAY_URL}/${QUAY_USER}/frontend:0.1"
 ----
 ====
 
-.Describe pods in namespace patient-portal with label app=frontend and grep Image, Pull, Pulling, Pulled, Failed, and Back-off. Expect Pulling and Pulled for frontend:0.1
+.Describe pods in namespace patient-portal with label app=frontend and grep Image, Failed, and Back-off. Expect an Image line for frontend:0.1 on every pod, and no Failed or Back-off
 [%collapsible]
 ====
+Kubernetes drops pull events after a short time. The `Image:` field remains. `Failed` or `Back-off` means the pull did not succeed.
+
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc describe pod -n patient-portal -l app=frontend | grep -E 'Image:|Pull|Pulling|Pulled|Failed|Back-off'
+oc describe pod -n patient-portal -l app=frontend | grep -E 'Image:|Failed|Back-off'
 ----
 
 [.console-output]
 [source,bash,subs="+macros,+attributes"]
 ----
-    Image:          quay-h2xfr.apps.cluster-h2xfr.h2xfr.sandbox2437.opentlc.com/quayadmin/frontend:0.1
-  Normal  Pulling    2m   kubelet  Pulling image "quay-h2xfr.apps.cluster-h2xfr.h2xfr.sandbox2437.opentlc.com/quayadmin/frontend:0.1"
-  Normal  Pulled     2m   kubelet  Successfully pulled image "quay-h2xfr.apps.cluster-h2xfr.h2xfr.sandbox2437.opentlc.com/quayadmin/frontend:0.1"
+    Image:          {quay_url}/{quay_user}/frontend:0.1
+    Image:          {quay_url}/{quay_user}/frontend:0.1
+    Image:          {quay_url}/{quay_user}/frontend:0.1
 ----
 ====
 
-.Compare the podman digest of {quay_url}/{quay_user}/frontend:0.1 with the imageID of pods labeled app=frontend in namespace patient-portal. Expect the same sha256 prefix
+.Pull $QUAY_URL/$QUAY_USER/frontend:0.1 with podman (tls-verify false) and compare its digest to the imageID of pods labeled app=frontend in namespace patient-portal. Expect the same sha256
+[%collapsible]
+====
+The bastion does not keep a local copy of the image. Pull it from Quay, then compare.
+
+[source,bash,subs="+macros,+attributes",role=execute]
+----
+source "${HOME}/.acs-roadshow/env"
+IMG="${QUAY_URL}/${QUAY_USER}/frontend:0.1"
+podman pull --tls-verify=false "$IMG"
+DIGEST=$(podman inspect --format '{{.Digest}}' "$IMG")
+echo "Quay digest: ${DIGEST}"
+if [ -z "${DIGEST}" ]; then
+  echo "Error: podman returned an empty digest for ${IMG}" >&2
+  exit 1
+fi
+oc get pod -n patient-portal -l app=frontend -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.containerStatuses[0].imageID}{"\n"}{end}' | tee /tmp/acs-00-imageids.txt
+grep -q "${DIGEST}" /tmp/acs-00-imageids.txt && echo "Match: pods are running ${DIGEST}"
+----
+====
+
+.Scan image $QUAY_URL/$QUAY_USER/frontend:0.1 with roxctl at $ROX_CENTRAL_ADDRESS:443, --insecure-skip-tls-verify, GRPC_ENFORCE_ALPN_ENABLED=false, output table, and show the first 15 lines
 [%collapsible]
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-podman inspect --format='Quay digest: {{.Digest}}' {quay_url}/{quay_user}/frontend:0.1
-oc get pod -n patient-portal -l app=frontend -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.containerStatuses[0].imageID}{"\n"}{end}'
-----
-====
-
-.Scan image {quay_url}/{quay_user}/frontend:0.1 with roxctl at $ROX_CENTRAL_ADDRESS:443, --insecure-skip-tls-verify, GRPC_ENFORCE_ALPN_ENABLED=false, output table, and show the first 15 lines
-[%collapsible]
-====
-[source,bash,subs="+macros,+attributes",role=execute]
-----
+source "${HOME}/.acs-roadshow/env"
 GRPC_ENFORCE_ALPN_ENABLED=false \
 roxctl --insecure-skip-tls-verify -e "$ROX_CENTRAL_ADDRESS:443" \
-  image scan --image={quay_url}/{quay_user}/frontend:0.1 --force -o table | head -15
+  image scan --image="${QUAY_URL}/${QUAY_USER}/frontend:0.1" --force -o table | head -15
 ----
 ====
 
@@ -200,7 +205,7 @@ image::00-quay-tags.png[Quay frontend repository tags,link=self, window=blank, w
 
 === What you learned
 
-* OpenShift records the full image reference and pull events on each pod—useful for supply-chain audits.
+* OpenShift keeps the full image reference on each pod after pull events expire.
 * Tag names alone are not enough; digest comparison proves the cluster runs the same bits you scanned in Quay.
 * Registry visibility (public vs private) and pull secrets directly affect whether workloads can start securely.
 * RHACS ties vulnerability data to the exact image URI your deployments pull from Quay.
@@ -314,7 +319,7 @@ The left-hand navigation menu provides access to each of the security use cases,
 
 - *Dashboard:* Summary view of your environment
 - *Network Graph:* Network flows, listening endpoints, and policy simulation — xref:acs-06-network-and-runtime.adoc[06 Network and Runtime Security]
-- *Violations:* Policy violation events and enforcement status — xref:acs-06-network-and-runtime.adoc[acs-06]
+- *Violations:* Policy violation events and enforcement status — xref:acs-06-network-and-runtime.adoc[06 Network and Runtime Security]
 - *Compliance:* CIS, PCI-DSS, and STIG coverage — xref:acs-04-compliance.adoc[04 Compliance]
 - *Vulnerability Management:* Workload, platform, and node CVE views — xref:acs-01-vulnerability-management.adoc[01 Vulnerability Management]
 - *Configuration Management:* Misconfiguration and standards reporting — xref:acs-02-policy-and-risk.adoc[02 Policy and Risk]
@@ -407,6 +412,8 @@ Other Platform Configuration areas include *Exception Configuration* and *Admini
 
 include::partial$acme-incident-context.adoc[]
 
+image::fsi-security/sarah-call.png[Incident call,link=self, window=blank, width=100%]
+
 === Scenario
 
 [quote, Morgan, Infosec]
@@ -424,7 +431,6 @@ include::partial$security-exercise-task-intro.adoc[]
 oc project payment-gateway-{workshop_user_suffix}
 ----
 
-image::fsi-security/sarah-call.png[Incident call,link=self, window=blank, width=100%]
 
 . Log in to the RHACS console at `{acs_route}[{acs_route}^]`.
 ====
