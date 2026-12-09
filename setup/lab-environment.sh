@@ -501,11 +501,20 @@ ensure_quay_account_token() {
     echo "Error: could not read a Quay CSRF token from https://${QUAY_URL}/csrf_token." >&2
     return 1
   }
-  code="$(curl -sk -c "${jar}" -b "${jar}" -o /tmp/quay-signin.json -w '%{http_code}' \
-    -X POST "https://${QUAY_URL}/api/v1/signin" \
-    -H 'Content-Type: application/json' \
-    -H "X-CSRF-Token: ${csrf}" \
-    -d "$(QUAY_USER="${QUAY_USER}" QUAY_PASSWORD="${QUAY_PASSWORD}" python3 -c 'import json,os; print(json.dumps({"username":os.environ["QUAY_USER"],"password":os.environ["QUAY_PASSWORD"]}))')")" || true
+  # Quay verifies this password with Keycloak. A connect timeout to the
+  # public SSO route becomes HTTP 500, and the next attempt usually succeeds.
+  code="000"
+  for _ in 1 2 3 4 5; do
+    csrf="$(quay_csrf_token "${jar}")" || continue
+    code="$(curl -sk --connect-timeout 20 --max-time 40 -c "${jar}" -b "${jar}" -o /tmp/quay-signin.json -w '%{http_code}' \
+      -X POST "https://${QUAY_URL}/api/v1/signin" \
+      -H 'Content-Type: application/json' \
+      -H "X-CSRF-Token: ${csrf}" \
+      -d "$(QUAY_USER="${QUAY_USER}" QUAY_PASSWORD="${QUAY_PASSWORD}" python3 -c 'import json,os; print(json.dumps({"username":os.environ["QUAY_USER"],"password":os.environ["QUAY_PASSWORD"]}))')")" || true
+    [[ "${code}" == "200" ]] && break
+    echo "Quay sign-in returned HTTP ${code:-000}; retrying." >&2
+    sleep 3
+  done
   if [[ "${code}" != "200" ]]; then
     rm -f "${jar}"
     echo "Error: Quay sign-in returned HTTP ${code:-000}; cannot create an account token." >&2
@@ -576,12 +585,21 @@ publish_quay_repositories() {
     echo "Error: could not read a Quay CSRF token from https://${QUAY_URL}/csrf_token." >&2
     return 1
   }
-  code="$(curl -sk -c "${jar}" -b "${jar}" -o /tmp/quay-signin-visibility.json -w '%{http_code}' \
-    -X POST "https://${QUAY_URL}/api/v1/signin" \
-    -H 'Content-Type: application/json' \
-    -H 'X-Requested-With: XMLHttpRequest' \
-    -H "X-CSRF-Token: ${csrf}" \
-    -d "$(QUAY_USER="${QUAY_USER}" QUAY_PASSWORD="${QUAY_PASSWORD}" python3 -c 'import json,os; print(json.dumps({"username":os.environ["QUAY_USER"],"password":os.environ["QUAY_PASSWORD"]}))')")" || true
+  # Same Keycloak password grant as account-token sign-in. One timed-out
+  # attempt is HTTP 500 and must not fail the lab setup.
+  code="000"
+  for _ in 1 2 3 4 5; do
+    csrf="$(quay_csrf_token "${jar}")" || continue
+    code="$(curl -sk --connect-timeout 20 --max-time 40 -c "${jar}" -b "${jar}" -o /tmp/quay-signin-visibility.json -w '%{http_code}' \
+      -X POST "https://${QUAY_URL}/api/v1/signin" \
+      -H 'Content-Type: application/json' \
+      -H 'X-Requested-With: XMLHttpRequest' \
+      -H "X-CSRF-Token: ${csrf}" \
+      -d "$(QUAY_USER="${QUAY_USER}" QUAY_PASSWORD="${QUAY_PASSWORD}" python3 -c 'import json,os; print(json.dumps({"username":os.environ["QUAY_USER"],"password":os.environ["QUAY_PASSWORD"]}))')")" || true
+    [[ "${code}" == "200" ]] && break
+    echo "Quay sign-in returned HTTP ${code:-000}; retrying." >&2
+    sleep 3
+  done
   if [[ "${code}" != "200" ]]; then
     rm -f "${jar}" /tmp/quay-signin-visibility.json
     echo "Error: Quay sign-in returned HTTP ${code:-000}; cannot change repository visibility." >&2
