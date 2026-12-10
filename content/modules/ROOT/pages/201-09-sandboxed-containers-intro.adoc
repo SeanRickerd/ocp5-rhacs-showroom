@@ -48,28 +48,43 @@ oc get csv -n openshift-sandboxed-containers 2>/dev/null | grep -i sandbox || ec
 ----
 ====
 
-.Get RuntimeClasses matching kata. Expect a kata RuntimeClass
+.Get RuntimeClasses matching kata. Expect a kata RuntimeClass after KataConfig is installed
 [%collapsible]
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc get runtimeclass | grep -i kata || echo "No kata RuntimeClass yet. The next step creates the object."
+oc get runtimeclass | grep -i kata || echo "No kata RuntimeClass yet. KataConfig installs the handler on the worker nodes."
 ----
 ====
 
-.Apply RuntimeClass kata with handler kata
+.Apply KataConfig example-kataconfig with enablePeerPods false and checkNodeEligibility true. Worker nodes reboot
 [%collapsible]
 ====
+A RuntimeClass named `kata` does not install a handler. The operator installs the handler when this KataConfig is created, and the worker nodes reboot. That can take from 10 minutes to more than an hour. Do not target the control-plane pool. Leave `kataConfigPoolSelector` unset so the default worker pool is used.
+
+Do not run this step on a shared cluster unless the reboot is scheduled.
+
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
 oc apply -f - <<'EOF'
-apiVersion: node.k8s.io/v1
-kind: RuntimeClass
+apiVersion: kataconfiguration.openshift.io/v1
+kind: KataConfig
 metadata:
-  name: kata
-handler: kata
+  name: example-kataconfig
+spec:
+  enablePeerPods: false
+  checkNodeEligibility: true
+  logLevel: info
 EOF
 ----
+
+[source,bash,subs="+macros,+attributes",role=execute]
+----
+oc get kataconfig example-kataconfig -o jsonpath='{.status.conditions}{"\n"}'
+oc get runtimeclass
+----
+
+Wait until `InProgress` is `False` and `oc get runtimeclass` lists `kata`.
 ====
 
 .Create project 201-09-s-sandbox
@@ -130,8 +145,9 @@ if oc get pod kata-pod -o jsonpath='{.status.phase}' | grep -qx Running; then
   oc exec kata-pod -- sh -c 'for d in /proc/[0-9]*; do echo $(basename "$d") $(tr "\0" " " < "$d/cmdline" 2>/dev/null); done' > /tmp/201-09-kata.txt
   head /tmp/201-09-kata.txt
 else
-  echo "kata-pod is not Running. RuntimeClass kata is defined, but no node provides a kata handler."
+  echo "kata-pod is not Running. Wait until KataConfig finishes and a worker provides the kata handler."
   oc get pod kata-pod -o wide
+  oc describe pod kata-pod | tail -20
 fi
 ----
 ====
