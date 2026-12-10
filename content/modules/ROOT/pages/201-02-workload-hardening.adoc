@@ -30,12 +30,14 @@ Prove restricted-plus is not enough for this workload: apply a tighter SCC, run 
 
 Click each step for the full solution.
 
-.Show the first 40 lines of SCC restricted. Expect allowPrivilegedContainer: false and a non-root runAsUser strategy
+.Show the first 55 lines of SCC restricted-v2. Expect allowPrivilegedContainer: false and a non-root runAsUser strategy
 [%collapsible]
 ====
+`restricted-v2` is the SCC new pods use. `restricted` is the legacy object. `head -n 40` stops before `runAsUser`.
+
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc get scc restricted -o yaml | head -n 40
+oc get scc restricted-v2 -o yaml | head -n 55
 ----
 ====
 
@@ -140,12 +142,13 @@ oc get pod good -n 201-02-w-harden -o jsonpath='{.metadata.annotations.openshift
 ----
 ====
 
-.Create RoleBinding default-edit in 201-02-w-harden granting ClusterRole edit to service account 201-02-w-harden:default, delete Pod bad-cap, then apply Pod bad-cap as system:serviceaccount:201-02-w-harden:default with image registry.access.redhat.com/ubi9/ubi, command sleep 1000, and capabilities add NET_RAW. Expect Forbidden, NET_RAW is not allowed, and DENIED
+.Delete Pod bad-cap in 201-02-w-harden, then apply Pod bad-cap as system:serviceaccount:201-02-w-harden:default with image registry.access.redhat.com/ubi9/ubi, command sleep 1000, and capabilities add NET_RAW. Expect Forbidden, NET_RAW is not allowed, and DENIED
 [%collapsible]
 ====
+The RoleBinding was created with the SCC grant. Do not create it again.
+
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc create rolebinding default-edit --clusterrole=edit --serviceaccount=201-02-w-harden:default -n 201-02-w-harden || true
 oc delete pod bad-cap -n 201-02-w-harden --ignore-not-found
 oc apply -n 201-02-w-harden --as=system:serviceaccount:201-02-w-harden:default -f - <<'EOF' || echo DENIED
 apiVersion: v1

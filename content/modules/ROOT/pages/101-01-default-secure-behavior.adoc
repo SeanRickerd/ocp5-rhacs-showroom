@@ -2,7 +2,7 @@
 :labid: LAB-101-01
 :cis-summary: "Run containers as non-root and avoid privileged/low ports to enforce least privilege."
 :mitre-summary: "Prevents container-to-host escalation by enforcing non-root execution and avoiding privileged port binds."
-:audit-evidence: "Root-based httpd on port 80 fails; UBI httpd on 8080 runs with random non-root UID and accessible route."
+:audit-evidence: "Root-based httpd on port 80 fails; Red Hat Hardened httpd on 8080 runs with a random non-root UID and returns HTTP 200."
 :cis-mitre-codes: '{"cisMapping":{"primary":["5.2.5","5.2.6"],"related":["5.2.1","5.2.10"]},"mitre":{"techniques":["T1611"],"tactics":["TA0004"],"mitigations":["M1026","M1048"]}}'
 :toc:
 :toclevels: 1
@@ -13,7 +13,7 @@
 == Overview
 OpenShift assumes many container images were built for permissive environments. By default it runs containers as non-root and blocks privileged ports such as 80. Images that already follow those rules—non-root user, listen on 8080 or higher—deploy cleanly. Images that expect root or port 80 fail until you fix them or accept a risky exception.
 
-For example, if you deploy a root-friendly public httpd image, it will fail under OpenShift defaults. If you then succeed with a UBI image on a high port and expose it with a Route, the pod is reachable. With no index file, Apache returns 403 Forbidden.
+For example, if you deploy a root-friendly public httpd image, it will fail under OpenShift defaults. If you then succeed with a Red Hat Hardened Image on port 8080 and expose it with a Route, the pod is reachable and returns HTTP 200.
 
 == Why it matters
 OpenShift does not assume your image was hardened. It applies guardrails first: random non-root UID, no bind to privileged ports. An image that ran fine on a laptop as root on port 80 hits those controls and crashes. That is useful feedback before the workload reaches production with more privilege than it needs.
@@ -28,7 +28,7 @@ Common and guardrail-less assumptions break on a shared cluster.
 * "Directories are owned by root"
 * "Any public image is good enough"
 
-OpenShift forces an explicit choice. Either rebuild for random UIDs and high ports, or document a temporary exception. This module shows both outcomes: Docker Hub `httpd` fails; UBI `httpd` succeeds without special SCCs.
+OpenShift forces an explicit choice. Either rebuild for random UIDs and high ports, or document a temporary exception. This module shows both outcomes: Docker Hub `httpd` fails; the Red Hat Hardened httpd image from https://images.redhat.com/[images.redhat.com] succeeds without special SCCs.
 
 == Your Mission
 A teammate (or a new hire following a blog post) wants to stand up a quick web service. They grab the public Docker Hub `httpd` image—it worked on their laptop as *root* on *port 80*—and deploy it to the shared cluster. Your job is to show why that fails under OpenShift defaults, then restore a hardened path that still serves traffic without widening privilege.
@@ -115,12 +115,14 @@ oc logs -l app=web --tail=50 --all-containers=true | grep -E 'bind to address|:8
 ----
 ====
 
-.Set deployment/web image to registry.access.redhat.com/ubi9/httpd-24, then wait for rollout within 120s. Expect success
+.Set deployment/web image to registry.access.redhat.com/hi/httpd:latest, then wait for rollout within 120s. Expect success
 [%collapsible]
 ====
+`registry.access.redhat.com/hi/httpd:latest` is the httpd image in the https://images.redhat.com/[Red Hat Hardened Images] catalog. It listens on 8080 and runs as a non-root user.
+
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc set image deployment/web *=registry.access.redhat.com/ubi9/httpd-24
+oc set image deployment/web *=registry.access.redhat.com/hi/httpd:latest
 ----
 
 [source,bash,subs="+macros,+attributes",role=execute]
@@ -143,13 +145,14 @@ oc logs deployment/web --tail=15
 ----
 ====
 
-.Exec id and id -u in deploy/web. Expect a numeric UID that is not 0
+.Read runAsUser for the container in the pod labeled app=web. Expect a large non-zero UID
 [%collapsible]
 ====
+This image has no shell and no `id` binary. `oc exec` cannot print the UID. OpenShift records the assigned UID on the pod. A large non-zero value means `restricted-v2` chose a random user.
+
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc exec deploy/web -- id
-oc exec deploy/web -- id -u
+oc get pod -l app=web -o jsonpath='runAsUser={.items[0].spec.containers[0].securityContext.runAsUser}{"\n"}'
 ----
 ====
 
@@ -163,7 +166,7 @@ oc expose service/web
 ----
 ====
 
-.Get Route web, print http://$ROUTE, and curl http://$ROUTE/. Expect HTTP 403 Forbidden because this image has no index file yet
+.Get Route web, print http://$ROUTE, and curl http://$ROUTE/. Expect HTTP 200 and the It works page
 [%collapsible]
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
@@ -173,20 +176,19 @@ ROUTE=$(oc get route web -o jsonpath='{.spec.host}')
 echo "http://$ROUTE"
 ----
 
-A 403 here means the Route reached the pod. `ubi9/httpd-24` ships without an index file, and directory listing is off, so Apache refuses `/`. You add that file when you rebuild the image in xref:101-11-rebuilding-images.adoc[101-11].
+The hardened image ships a default page, so `/` returns HTTP 200. Rebuild the image in xref:101-11-rebuilding-images.adoc[101-11] when the page has to be your own content.
 
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
 ROUTE=$(oc get route web -o jsonpath='{.spec.host}')
 curl -sS -D - -o /dev/null "http://$ROUTE/" | head -n 1
-echo "403 Forbidden is expected: the Route reached httpd, and this image has no index file yet."
 curl -sS "http://$ROUTE/" | head -5
 ----
 ====
 
 == Debrief
 
-You just proved why “it works on my laptop” is a weak security standard—and how OpenShift defaults force a safer image instead. A root-friendly image on port 80 failed; a UBI image on a high port under a random non-root UID came up without widening privilege. The Route returns 403 Forbidden until an index file is added, which is enough to show the pod is reachable.
+You just proved why “it works on my laptop” is a weak security standard—and how OpenShift defaults force a safer image instead. A root-friendly image on port 80 failed. A Red Hat Hardened httpd image on port 8080 came up under a random non-root UID, with no shell, and the Route returned HTTP 200.
 
 What breaks without this:
 
@@ -195,7 +197,7 @@ What breaks without this:
 * Fixed UID ownership → teams reach for SCC exceptions instead of fixing the image
 * Unvetted public images → unknown CVEs and supply-chain risk
 
-NOTE: Restricted SCC defaults, UBI (or equivalent) bases, high ports, scanning/signing, digest pins, and tracked exceptions only when you must run as root.
+NOTE: Restricted SCC defaults, Red Hat Hardened Images (or an equivalent non-root base), high ports, scanning/signing, digest pins, and tracked exceptions only when you must run as root.
 
 image::https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExa3R1YjV5eGt3MTQ2a2UxOGM0ZThzaTQwdXE3cHdmMGo3NXUzOHB0MiZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/MrCYIN3x0SgdG/giphy.gif[link=self, window=blank, width=100%, class="center"]
 

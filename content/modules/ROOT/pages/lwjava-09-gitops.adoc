@@ -16,7 +16,7 @@ Self-heal would undo a second deployer. The Application ignores changes to the c
 +
 [source,bash,role=execute]
 ----
-oc -n openshift-gitops get application lightwell-java \
+oc -n openshift-gitops get applications.argoproj.io lightwell-java \
   -o jsonpath='sync={.status.sync.status}{"\n"}health={.status.health.status}{"\n"}'
 NEW="$(oc -n help-im-vulnerable get istag help-im-vulnerable:vulnerable -o jsonpath='{.image.dockerImageReference}')"
 OLD="$(oc -n help-im-vulnerable get configmap help-im-vulnerable-digest -o jsonpath='{.data.dockerImageReference}')"
