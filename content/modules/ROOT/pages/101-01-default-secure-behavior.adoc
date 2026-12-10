@@ -13,7 +13,7 @@
 == Overview
 OpenShift assumes many container images were built for permissive environments. By default it runs containers as non-root and blocks privileged ports such as 80. Images that already follow those rules—non-root user, listen on 8080 or higher—deploy cleanly. Images that expect root or port 80 fail until you fix them or accept a risky exception.
 
-For example, if you deploy a root-friendly public httpd image, it will fail under OpenShift defaults. If you then succeed with a UBI image on a high port and expose it with a Route, you will have a working service.
+For example, if you deploy a root-friendly public httpd image, it will fail under OpenShift defaults. If you then succeed with a UBI image on a high port and expose it with a Route, the pod is reachable. With no index file, Apache returns 403 Forbidden.
 
 == Why it matters
 OpenShift does not assume your image was hardened. It applies guardrails first: random non-root UID, no bind to privileged ports. An image that ran fine on a laptop as root on port 80 hits those controls and crashes. That is useful feedback before the workload reaches production with more privilege than it needs.
@@ -163,7 +163,7 @@ oc expose service/web
 ----
 ====
 
-.Get Route web, print http://$ROUTE, and curl http://$ROUTE/. Expect HTTP 200 and HTML
+.Get Route web, print http://$ROUTE, and curl http://$ROUTE/. Expect HTTP 403 Forbidden because this image has no index file yet
 [%collapsible]
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
@@ -173,16 +173,20 @@ ROUTE=$(oc get route web -o jsonpath='{.spec.host}')
 echo "http://$ROUTE"
 ----
 
+A 403 here means the Route reached the pod. `ubi9/httpd-24` ships without an index file, and directory listing is off, so Apache refuses `/`. You add that file when you rebuild the image in xref:101-11-rebuilding-images.adoc[101-11].
+
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-curl -s -o /dev/null -w "%{http_code}" "http://$ROUTE/" && echo " OK"
-curl -s "http://$ROUTE/" | head -5
+ROUTE=$(oc get route web -o jsonpath='{.spec.host}')
+curl -sS -D - -o /dev/null "http://$ROUTE/" | head -n 1
+echo "403 Forbidden is expected: the Route reached httpd, and this image has no index file yet."
+curl -sS "http://$ROUTE/" | head -5
 ----
 ====
 
 == Debrief
 
-You just proved why “it works on my laptop” is a weak security standard—and how OpenShift defaults force a safer image instead. A root-friendly image on port 80 failed; a UBI image on a high port under a random non-root UID restored service without widening privilege.
+You just proved why “it works on my laptop” is a weak security standard—and how OpenShift defaults force a safer image instead. A root-friendly image on port 80 failed; a UBI image on a high port under a random non-root UID came up without widening privilege. The Route returns 403 Forbidden until an index file is added, which is enough to show the pod is reachable.
 
 What breaks without this:
 
