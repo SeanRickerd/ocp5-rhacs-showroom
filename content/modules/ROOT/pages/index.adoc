@@ -146,13 +146,13 @@ bash ~/ocp5-rhacs-showroom/setup/rhtpa-clear-pending-release.sh
 === Red Hat Developer Hub
 
 . Open the *Developer Hub* tab (or go to `{rhdh_url}[{rhdh_url}^]`).
-. Sign in with Keycloak as 'guest'.
+. Sign in as "Guest"
 
 [cols="1,1"]
 |===
 |Console URL| {rhdh_url}[{rhdh_url}^]
-|Username| {openshift_cluster_admin_username}
-|Password| {openshift_cluster_admin_password}
+|Username| Guest
+|Password| N/A
 |===
 
 === Showroom Terminal
