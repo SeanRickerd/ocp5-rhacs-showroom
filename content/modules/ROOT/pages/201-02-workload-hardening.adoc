@@ -142,12 +142,13 @@ oc get pod good -n 201-02-w-harden -o jsonpath='{.metadata.annotations.openshift
 ----
 ====
 
-.Create RoleBinding default-edit in 201-02-w-harden granting ClusterRole edit to service account 201-02-w-harden:default, delete Pod bad-cap, then apply Pod bad-cap as system:serviceaccount:201-02-w-harden:default with image registry.access.redhat.com/ubi9/ubi, command sleep 1000, and capabilities add NET_RAW. Expect Forbidden, NET_RAW is not allowed, and DENIED
+.Delete Pod bad-cap in 201-02-w-harden, then apply Pod bad-cap as system:serviceaccount:201-02-w-harden:default with image registry.access.redhat.com/ubi9/ubi, command sleep 1000, and capabilities add NET_RAW. Expect Forbidden, NET_RAW is not allowed, and DENIED
 [%collapsible]
 ====
+The RoleBinding was created with the SCC grant. Do not create it again.
+
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc create rolebinding default-edit --clusterrole=edit --serviceaccount=201-02-w-harden:default -n 201-02-w-harden || true
 oc delete pod bad-cap -n 201-02-w-harden --ignore-not-found
 oc apply -n 201-02-w-harden --as=system:serviceaccount:201-02-w-harden:default -f - <<'EOF' || echo DENIED
 apiVersion: v1
