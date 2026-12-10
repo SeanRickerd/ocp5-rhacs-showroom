@@ -124,6 +124,13 @@ Workshop Keycloak admin console. Product sign-in uses the same Keycloak page as 
 |Password| {rhtpa_password}
 |===
 
+If the tab says the application is not available, the operator may be stuck on a Helm upgrade. `migrate-db` can sit in `ContainerCreating` because it wants the same ReadWriteOnce volume the server already mounted, and the Helm release stays `pending-upgrade`. Clear only that pending secret, then wait for the route:
+
+[source,bash,subs="+macros,+attributes",role=execute]
+----
+bash ~/ocp5-rhacs-showroom/setup/rhtpa-clear-pending-release.sh
+----
+
 === Gitea
 
 . Open the *Gitea* tab (or go to `{gitea_url}[{gitea_url}^]`).
