@@ -16,7 +16,7 @@ The patch starts from a release you can name. The digest in ConfigMap `help-im-v
 +
 [source,bash,role=execute]
 ----
-oc -n openshift-gitops get application lightwell-java \
+oc -n openshift-gitops get applications.argoproj.io lightwell-java \
   -o jsonpath='sync={.status.sync.status}{"\n"}health={.status.health.status}{"\n"}'
 oc -n help-im-vulnerable get deploy,route,istag,job,configmap
 ----
