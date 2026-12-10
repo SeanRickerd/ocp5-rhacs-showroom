@@ -109,9 +109,11 @@ cd ~/ocp5-rhacs-showroom/setup/splunk-lab
 ----
 ====
 
-.In Splunk Search and Reporting, time range Last 1 hour, search index=main for sleeper and exec or connect, then search index=main sourcetype=kube:apiserver:audit for sleeper. Expect user.username, objectRef.name sleeper, objectRef.subresource exec, and verb create or connect
+.In Splunk Search and Reporting, time range Last 1 hour, search index=main for sleeper and exec or connect, then search index=main source=kubeAPI for sleeper. Expect user.username, objectRef.name sleeper, objectRef.subresource exec, and verb create or connect
 [%collapsible]
 ====
+Audit events land in `index=main` with `source=kubeAPI` and `sourcetype=_json`. A search on `sourcetype=kube:apiserver:audit` returns nothing.
+
 [source]
 ----
 index=main (sleeper AND (exec OR connect))
@@ -119,7 +121,7 @@ index=main (sleeper AND (exec OR connect))
 
 [source]
 ----
-index=main sourcetype="kube:apiserver:audit" sleeper
+index=main source="kubeAPI" sleeper
 ----
 ====
 
@@ -158,15 +160,25 @@ oc adm node-logs "$MASTER" --path=kube-apiserver/audit.log | grep sleeper | grep
 
 == Detection Logic Draft
 
-Rule: IF (exec to prod namespace pod) AND (user not in admin group) THEN alert severity=high.
+Rule: IF an API exec reaches a pod in a namespace labeled `env=prod` AND the user is not in an admin group THEN alert severity=high.
 
-Data points:
+Splunk search, time range Last 15 minutes:
 
-* Audit (Splunk): user, verb=`create`/`connect`, subresource=`exec`, `objectRef.name`, `sourceIPs`
-* RBAC: subject group membership
-* Namespace label: env=prod
-* SIEM enrichment: cluster and namespace fields on forwarded events so queries stay simple
-* RHACS: process-exec / violation on the same pod name and time window
+[source]
+----
+index=main source="kubeAPI" objectRef.subresource=exec (verb=create OR verb=connect)
+| where NOT match('user.groups', "cluster-admin|system:cluster-admins")
+| table _time user.username objectRef.namespace objectRef.name objectRef.subresource verb sourceIPs
+----
+
+Join that row to the other systems on pod name and time:
+
+* Audit: user, verb `create` or `connect`, subresource `exec`, `objectRef.name`, `sourceIPs`
+* RBAC: the user's groups. An admin group is an exception, not a silent pass.
+* Namespace label: `env=prod`. The sleeper project in this lab is not prod, so this rule would not fire on the exercise exec.
+* RHACS: a process-exec or policy violation for the same pod name inside the same few minutes
+
+A hit is an exec the API allowed for someone outside the admin group, in a production namespace, with a runtime event on that pod.
 
 == Debrief
 

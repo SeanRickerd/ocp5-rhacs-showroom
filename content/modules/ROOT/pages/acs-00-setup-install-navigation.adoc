@@ -46,9 +46,8 @@ Central has no registry credentials into Quay until you create an image integrat
 
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-source "${HOME}/.acs-roadshow/env"
 roxctl --insecure-skip-tls-verify -e "$ROX_CENTRAL_ADDRESS:443" \
-  image scan --image="${QUAY_URL}/${QUAY_USER}/frontend:0.1" --force -o table > /tmp/acs-00-scan.txt
+  image scan --image="$QUAY_URL/$QUAY_USER/frontend:0.1" --force -o table > /tmp/acs-00-scan.txt
 head -25 /tmp/acs-00-scan.txt
 ----
 
@@ -140,21 +139,20 @@ include::partial$security-exercise-task-intro.adoc[]
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-source "${HOME}/.acs-roadshow/env"
 oc get deploy frontend -n patient-portal \
   -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
-echo "Expected: ${QUAY_URL}/${QUAY_USER}/frontend:0.1"
+echo "Expected: $QUAY_URL/$QUAY_USER/frontend:0.1"
 ----
 ====
 
-.Describe pods in namespace patient-portal with label app=frontend and grep Image, Failed, and Back-off. Expect an Image line for frontend:0.1 on every pod, and no Failed or Back-off
+.Describe pods in namespace patient-portal with label app=frontend and grep Image, Failed, Back-off, and ImagePullBackOff. Expect an Image line for frontend:0.1 on every pod, and no pull failure
 [%collapsible]
 ====
-Kubernetes drops pull events after a short time. The `Image:` field remains. `Failed` or `Back-off` means the pull did not succeed.
+Kubernetes drops pull events after a short time. The `Image:` field remains. `ImagePullBackOff` means the node did not finish pulling that image.
 
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc describe pod -n patient-portal -l app=frontend | grep -E 'Image:|Failed|Back-off'
+oc describe pod -n patient-portal -l app=frontend | grep -E 'Image:|Failed|Back-off|ImagePullBackOff|ErrImagePull'
 ----
 
 [.console-output]
@@ -173,17 +171,16 @@ The bastion does not keep a local copy of the image. Pull it from Quay, then com
 
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-source "${HOME}/.acs-roadshow/env"
-IMG="${QUAY_URL}/${QUAY_USER}/frontend:0.1"
+IMG="$QUAY_URL/$QUAY_USER/frontend:0.1"
 podman pull --tls-verify=false "$IMG"
 DIGEST=$(podman inspect --format '{{.Digest}}' "$IMG")
-echo "Quay digest: ${DIGEST}"
-if [ -z "${DIGEST}" ]; then
-  echo "Error: podman returned an empty digest for ${IMG}" >&2
+echo "Quay digest: $DIGEST"
+if [ -z "$DIGEST" ]; then
+  echo "Error: podman returned an empty digest for $IMG" >&2
   exit 1
 fi
 oc get pod -n patient-portal -l app=frontend -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.containerStatuses[0].imageID}{"\n"}{end}' | tee /tmp/acs-00-imageids.txt
-grep -q "${DIGEST}" /tmp/acs-00-imageids.txt && echo "Match: pods are running ${DIGEST}"
+grep -q "$DIGEST" /tmp/acs-00-imageids.txt && echo "Match: pods are running $DIGEST"
 ----
 ====
 
@@ -192,10 +189,8 @@ grep -q "${DIGEST}" /tmp/acs-00-imageids.txt && echo "Match: pods are running ${
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-source "${HOME}/.acs-roadshow/env"
-GRPC_ENFORCE_ALPN_ENABLED=false \
 roxctl --insecure-skip-tls-verify -e "$ROX_CENTRAL_ADDRESS:443" \
-  image scan --image="${QUAY_URL}/${QUAY_USER}/frontend:0.1" --force -o table | head -15
+  image scan --image="$QUAY_URL/$QUAY_USER/frontend:0.1" --force -o table | head -15
 ----
 ====
 
