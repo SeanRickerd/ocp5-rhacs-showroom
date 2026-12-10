@@ -30,12 +30,14 @@ Prove restricted-plus is not enough for this workload: apply a tighter SCC, run 
 
 Click each step for the full solution.
 
-.Show the first 40 lines of SCC restricted. Expect allowPrivilegedContainer: false and a non-root runAsUser strategy
+.Show the first 55 lines of SCC restricted-v2. Expect allowPrivilegedContainer: false and a non-root runAsUser strategy
 [%collapsible]
 ====
+`restricted-v2` is the SCC new pods use. `restricted` is the legacy object. `head -n 40` stops before `runAsUser`.
+
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-oc get scc restricted -o yaml | head -n 40
+oc get scc restricted-v2 -o yaml | head -n 55
 ----
 ====
 
