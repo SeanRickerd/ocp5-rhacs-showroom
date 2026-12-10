@@ -109,9 +109,11 @@ cd ~/ocp5-rhacs-showroom/setup/splunk-lab
 ----
 ====
 
-.In Splunk Search and Reporting, time range Last 1 hour, search index=main for sleeper and exec or connect, then search index=main sourcetype=kube:apiserver:audit for sleeper. Expect user.username, objectRef.name sleeper, objectRef.subresource exec, and verb create or connect
+.In Splunk Search and Reporting, time range Last 1 hour, search index=main for sleeper and exec or connect, then search index=main source=kubeAPI for sleeper. Expect user.username, objectRef.name sleeper, objectRef.subresource exec, and verb create or connect
 [%collapsible]
 ====
+Audit events land in `index=main` with `source=kubeAPI` and `sourcetype=_json`. A search on `sourcetype=kube:apiserver:audit` returns nothing.
+
 [source]
 ----
 index=main (sleeper AND (exec OR connect))
@@ -119,7 +121,7 @@ index=main (sleeper AND (exec OR connect))
 
 [source]
 ----
-index=main sourcetype="kube:apiserver:audit" sleeper
+index=main source="kubeAPI" sleeper
 ----
 ====
 
