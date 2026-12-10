@@ -67,6 +67,51 @@ oc get image.config.openshift.io cluster -o jsonpath='spec.registrySources={.spe
 ----
 ====
 
+`spec.registrySources.allowedRegistries` is a different control from the admission policy in the next step. Do not set it in this lab. A wrong list restarts CRI-O on every node and can stop platform pods from pulling images.
+
+[cols="1,1,1"]
+|===
+| | allowedRegistries | ValidatingAdmissionPolicy
+
+| Enforced by
+| CRI-O on each node
+| API server
+
+| When it acts
+| At image pull
+| At pod create or update
+
+| What the user sees
+| Pod is created, then the pull fails
+| Request is rejected with your message
+
+| Scope
+| Whole cluster, including platform pods
+| The namespaces you select
+
+| Covers builds
+| Yes
+| Not the base images pulled during a build
+
+| Rollout
+| CRI-O restart, node by node
+| No node changes
+
+| Dry run
+| No
+| Yes, with Warn and Audit
+
+| Risk if wrong
+| Can break platform components
+| Blocks new pods in the matched namespaces
+|===
+
+Use `allowedRegistries` for a hard cluster baseline, such as "nothing is ever pulled from Docker Hub". That fits a regulated or disconnected cluster whose registry list is short and rarely changes.
+
+Use the ValidatingAdmissionPolicy when teams differ. Production can allow only your registry while dev allows more, and a developer gets the error immediately. It can also limit a shared registry to one organization, such as `quay.io/myorg/`.
+
+Most production clusters use both. `allowedRegistries` is the outer fence and must include every registry the platform itself pulls. The admission policy is the stricter rule for application namespaces. Allowing all of `quay.io` at the node would otherwise let users run any public image from it.
+
 .Apply ValidatingAdmissionPolicy allow-trusted-registries-pods and allow-trusted-registries-deployments, with bindings trusted-images-only-pods and trusted-images-only-deployments, Deny where trusted-registry-enforce=true, allowing only registry.access.redhat.com, registry.redhat.io, quay.io, and image-registry.openshift-image-registry.svc on CREATE and UPDATE
 [%collapsible]
 ====
