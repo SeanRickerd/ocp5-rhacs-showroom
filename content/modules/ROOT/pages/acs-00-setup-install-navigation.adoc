@@ -62,7 +62,7 @@ Scan results for image: registry-quay-quay.apps.cluster-vq6lk.dyn.redhatworkshop
 +---------------------------+---------+------------------+-----------+------+
 ----
 
-NOTE: Counts and CVE rows change with the scanner feed. A scan-results header means Central reached Quay.
+NOTE: Counts and CVE rows change with the scanner feed. A scan-results header means Central reached Quay. `$QUAY_URL` and `$QUAY_USER` are shell variables from the bastion environment. Do not wrap them in braces. AsciiDoc would replace a braced `quay_url` and the image name would become a broken value such as `$registry-quay-.../$admin/frontend:0.1`.
 
 === Deploy the patient-portal application
 
@@ -187,6 +187,8 @@ grep -q "$DIGEST" /tmp/acs-00-imageids.txt && echo "Match: pods are running $DIG
 .Scan image $QUAY_URL/$QUAY_USER/frontend:0.1 with roxctl at $ROX_CENTRAL_ADDRESS:443, --insecure-skip-tls-verify, GRPC_ENFORCE_ALPN_ENABLED=false, output table, and show the first 15 lines
 [%collapsible]
 ====
+`$QUAY_URL` and `$QUAY_USER` are shell variables. Leave them unbraced so AsciiDoc does not rewrite the image name.
+
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
 roxctl --insecure-skip-tls-verify -e "$ROX_CENTRAL_ADDRESS:443" \
