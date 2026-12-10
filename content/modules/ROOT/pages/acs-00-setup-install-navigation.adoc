@@ -46,7 +46,6 @@ Central has no registry credentials into Quay until you create an image integrat
 
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-source "$HOME/.acs-roadshow/env"
 roxctl --insecure-skip-tls-verify -e "$ROX_CENTRAL_ADDRESS:443" \
   image scan --image="$QUAY_URL/$QUAY_USER/frontend:0.1" --force -o table > /tmp/acs-00-scan.txt
 head -25 /tmp/acs-00-scan.txt
@@ -140,7 +139,6 @@ include::partial$security-exercise-task-intro.adoc[]
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-source "$HOME/.acs-roadshow/env"
 oc get deploy frontend -n patient-portal \
   -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
 echo "Expected: $QUAY_URL/$QUAY_USER/frontend:0.1"
@@ -173,7 +171,6 @@ The bastion does not keep a local copy of the image. Pull it from Quay, then com
 
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-source "$HOME/.acs-roadshow/env"
 IMG="$QUAY_URL/$QUAY_USER/frontend:0.1"
 podman pull --tls-verify=false "$IMG"
 DIGEST=$(podman inspect --format '{{.Digest}}' "$IMG")
@@ -192,7 +189,6 @@ grep -q "$DIGEST" /tmp/acs-00-imageids.txt && echo "Match: pods are running $DIG
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-source "$HOME/.acs-roadshow/env"
 roxctl --insecure-skip-tls-verify -e "$ROX_CENTRAL_ADDRESS:443" \
   image scan --image="$QUAY_URL/$QUAY_USER/frontend:0.1" --force -o table | head -15
 ----
