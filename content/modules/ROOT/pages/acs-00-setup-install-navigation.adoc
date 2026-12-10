@@ -47,7 +47,7 @@ Central has no registry credentials into Quay until you create an image integrat
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
 roxctl --insecure-skip-tls-verify -e "$ROX_CENTRAL_ADDRESS:443" \
-  image scan --image="$QUAY_URL/$QUAY_USER/frontend:0.1" --force -o table > /tmp/acs-00-scan.txt
+  image scan --image="{quay_url}/{quay_user}/frontend:0.1" --force -o table > /tmp/acs-00-scan.txt
 head -25 /tmp/acs-00-scan.txt
 ----
 
@@ -62,7 +62,7 @@ Scan results for image: registry-quay-quay.apps.cluster-vq6lk.dyn.redhatworkshop
 +---------------------------+---------+------------------+-----------+------+
 ----
 
-NOTE: Counts and CVE rows change with the scanner feed. A scan-results header means Central reached Quay. `$QUAY_URL` and `$QUAY_USER` are shell variables from the bastion environment. Do not wrap them in braces. AsciiDoc would replace a braced `quay_url` and the image name would become a broken value such as `$registry-quay-.../$admin/frontend:0.1`.
+NOTE: Counts and CVE rows change with the scanner feed. A scan-results header means Central reached Quay.
 
 === Deploy the patient-portal application
 
@@ -134,14 +134,14 @@ We scanned `frontend:0.1` in Quay before go-live. Show me proof the patient-port
 
 include::partial$security-exercise-task-intro.adoc[]
 
-.Print the image of deploy frontend in namespace patient-portal. Expect $QUAY_URL/$QUAY_USER/frontend:0.1
+.Print the image of deploy frontend in namespace patient-portal. Expect {quay_url}/{quay_user}/frontend:0.1
 [%collapsible]
 ====
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
 oc get deploy frontend -n patient-portal \
   -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
-echo "Expected: $QUAY_URL/$QUAY_USER/frontend:0.1"
+echo "Expected: {quay_url}/{quay_user}/frontend:0.1"
 ----
 ====
 
@@ -164,14 +164,14 @@ oc describe pod -n patient-portal -l app=frontend | grep -E 'Image:|Failed|Back-
 ----
 ====
 
-.Pull $QUAY_URL/$QUAY_USER/frontend:0.1 with podman (tls-verify false) and compare its digest to the imageID of pods labeled app=frontend in namespace patient-portal. Expect the same sha256
+.Pull {quay_url}/{quay_user}/frontend:0.1 with podman (tls-verify false) and compare its digest to the imageID of pods labeled app=frontend in namespace patient-portal. Expect the same sha256
 [%collapsible]
 ====
 The bastion does not keep a local copy of the image. Pull it from Quay, then compare.
 
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
-IMG="$QUAY_URL/$QUAY_USER/frontend:0.1"
+IMG="{quay_url}/{quay_user}/frontend:0.1"
 podman pull --tls-verify=false "$IMG"
 DIGEST=$(podman inspect --format '{{.Digest}}' "$IMG")
 echo "Quay digest: $DIGEST"
@@ -184,15 +184,13 @@ grep -q "$DIGEST" /tmp/acs-00-imageids.txt && echo "Match: pods are running $DIG
 ----
 ====
 
-.Scan image $QUAY_URL/$QUAY_USER/frontend:0.1 with roxctl at $ROX_CENTRAL_ADDRESS:443, --insecure-skip-tls-verify, GRPC_ENFORCE_ALPN_ENABLED=false, output table, and show the first 15 lines
+.Scan image {quay_url}/{quay_user}/frontend:0.1 with roxctl at $ROX_CENTRAL_ADDRESS:443, --insecure-skip-tls-verify, GRPC_ENFORCE_ALPN_ENABLED=false, output table, and show the first 15 lines
 [%collapsible]
 ====
-`$QUAY_URL` and `$QUAY_USER` are shell variables. Leave them unbraced so AsciiDoc does not rewrite the image name.
-
 [source,bash,subs="+macros,+attributes",role=execute]
 ----
 roxctl --insecure-skip-tls-verify -e "$ROX_CENTRAL_ADDRESS:443" \
-  image scan --image="$QUAY_URL/$QUAY_USER/frontend:0.1" --force -o table | head -15
+  image scan --image="{quay_url}/{quay_user}/frontend:0.1" --force -o table | head -15
 ----
 ====
 
