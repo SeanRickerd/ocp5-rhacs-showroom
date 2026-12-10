@@ -139,13 +139,13 @@ Workshop Keycloak admin console. Product sign-in uses the same Keycloak page as 
 === Red Hat Developer Hub
 
 . Open the *Developer Hub* tab (or go to `{rhdh_url}[{rhdh_url}^]`).
-. Sign in with Keycloak using the username and password below. Do not use Guest or GitHub.
+. Sign in as "Guest"
 
 [cols="1,1"]
 |===
 |Console URL| {rhdh_url}[{rhdh_url}^]
-|Username| {openshift_cluster_admin_username}
-|Password| {openshift_cluster_admin_password}
+|Username| Guest
+|Password| N/A
 |===
 
 === Showroom Terminal
